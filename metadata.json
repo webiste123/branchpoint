@@ -1,0 +1,6 @@
+{
+  "name": "BranchPoint",
+  "description": "Interactive professional development scenario game with character customization, branching storylines, relationship dynamics, and custom AI-generated training modules.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

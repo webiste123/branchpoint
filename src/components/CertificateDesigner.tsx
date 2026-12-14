@@ -1,0 +1,389 @@
+import React, { useState, useRef } from 'react';
+import { Upload, RotateCcw, Award, Move } from 'lucide-react';
+import type { CertificateConfig, CertificateFieldKey, CertificateFieldPlacement } from '../types/scenario';
+import { DEFAULT_CERTIFICATE_FIELDS, resolveCertificateConfig } from '../data/certificateDefaults';
+import { resizeImageFileToDataUrl } from '../utils/imageUpload';
+
+interface CertificateDesignerProps {
+  config?: CertificateConfig;
+  topic: string;
+  onChange: (updated: CertificateConfig) => void;
+}
+
+const FONT_SIZE_STYLES: Record<
+  CertificateFieldPlacement['fontSize'],
+  { fontSize: string; fontWeight: number }
+> = {
+  sm: { fontSize: 'clamp(10px, 1.55cqw, 22px)', fontWeight: 500 },
+  md: { fontSize: 'clamp(11px, 2.0cqw, 28px)', fontWeight: 600 },
+  lg: { fontSize: 'clamp(13px, 2.55cqw, 36px)', fontWeight: 700 },
+  xl: { fontSize: 'clamp(16px, 3.85cqw, 54px)', fontWeight: 700 },
+};
+
+const COLOR_SWATCHES = [
+  { label: 'Dark Slate', value: '#0F172A' },
+  { label: 'Navy', value: '#1E293B' },
+  { label: 'Royal Blue', value: '#1D4ED8' },
+  { label: 'Emerald', value: '#047857' },
+  { label: 'Muted Grey', value: '#64748B' },
+  { label: 'Warm Gold', value: '#B45309' },
+  { label: 'White', value: '#FFFFFF' },
+];
+
+const SAMPLE_PREVIEW_TEXT: Record<CertificateFieldKey, (topic: string) => string> = {
+  playerName: () => 'Jordan Lee',
+  scenarioTopic: (t) => t || 'Scenario Topic',
+  endingTitle: () => 'Aligned Resolution',
+  totalPoints: () => '300 / 300 pts',
+  correctAnswers: () => '3 / 3 Correct',
+  accuracy: () => '100% Accuracy',
+  completedDate: () =>
+    new Date().toLocaleDateString(undefined, {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    }),
+};
+
+export const CertificateDesigner: React.FC<CertificateDesignerProps> = ({
+  config,
+  topic,
+  onChange,
+}) => {
+  const resolved = resolveCertificateConfig(config);
+  const [selectedKey, setSelectedKey] = useState<CertificateFieldKey>('playerName');
+  const [draggingKey, setDraggingKey] = useState<CertificateFieldKey | null>(null);
+
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const selectedField =
+    resolved.fields.find((f) => f.key === selectedKey) || resolved.fields[0];
+
+  const updateConfig = (patch: Partial<CertificateConfig>) => {
+    onChange({ ...resolved, ...patch });
+  };
+
+  const updateField = (
+    key: CertificateFieldKey,
+    patch: Partial<CertificateFieldPlacement>
+  ) => {
+    updateConfig({
+      fields: resolved.fields.map((f) => (f.key === key ? { ...f, ...patch } : f)),
+    });
+  };
+
+  const handleUploadTemplate = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await resizeImageFileToDataUrl(file, 1400);
+      updateConfig({ templateImageUrl: dataUrl, enabled: true });
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingKey || !canvasRef.current) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x = Math.max(5, Math.min(95, ((e.clientX - rect.left) / rect.width) * 100));
+    const y = Math.max(5, Math.min(95, ((e.clientY - rect.top) / rect.height) * 100));
+    updateField(draggingKey, {
+      x: Math.round(x * 10) / 10,
+      y: Math.round(y * 10) / 10,
+    });
+  };
+
+  const stopDrag = () => {
+    setDraggingKey(null);
+  };
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+            <Award className="w-4 h-4 text-blue-600" />
+            Completion Certificate
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Upload your own certificate template or use the default layout, then drag items into
+            position.
+          </p>
+        </div>
+
+        <label className="inline-flex items-center gap-2.5 cursor-pointer text-xs font-semibold text-slate-800">
+          <input
+            type="checkbox"
+            checked={resolved.enabled}
+            onChange={(e) => updateConfig({ enabled: e.target.checked })}
+            className="rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+          />
+          <span>Award Certificate After Scenario Ends</span>
+        </label>
+      </div>
+
+      {!resolved.enabled ? (
+        <div className="p-8 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-center space-y-2">
+          <p className="text-sm font-medium text-slate-700">
+            Certificates are turned off for this scenario.
+          </p>
+          <p className="text-xs text-slate-500">
+            Enable the toggle above to attach a certificate and customize where each item appears.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left: Controls & Field List */}
+          <div className="lg:col-span-4 space-y-5">
+            {/* Template Image Controls */}
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+              <div className="text-xs font-semibold text-slate-900">Certificate Background</div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleUploadTemplate}
+                className="hidden"
+              />
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-100"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  {resolved.templateImageUrl ? 'Replace Certificate' : 'Upload Certificate'}
+                </button>
+                {resolved.templateImageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => updateConfig({ templateImageUrl: undefined })}
+                    className="px-3 py-1.5 text-xs font-medium text-rose-600 bg-white border border-rose-200 rounded-lg hover:bg-rose-50"
+                  >
+                    Use Default Frame
+                  </button>
+                )}
+              </div>
+
+              {!resolved.templateImageUrl && (
+                <div className="space-y-2 pt-2 border-t border-slate-200/70">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Certificate Heading
+                    </label>
+                    <input
+                      type="text"
+                      value={resolved.titleText}
+                      onChange={(e) => updateConfig({ titleText: e.target.value })}
+                      className="w-full px-2.5 py-1.5 text-xs text-slate-900 bg-white border border-slate-200 rounded-md"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Subtitle
+                    </label>
+                    <input
+                      type="text"
+                      value={resolved.subtitleText}
+                      onChange={(e) => updateConfig({ subtitleText: e.target.value })}
+                      className="w-full px-2.5 py-1.5 text-xs text-slate-900 bg-white border border-slate-200 rounded-md"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Which Fields to Show */}
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-900">
+                  Items on Certificate
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateConfig({
+                      fields: DEFAULT_CERTIFICATE_FIELDS.map((f) => ({ ...f })),
+                    })
+                  }
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Reset Positions
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                {resolved.fields.map((field) => {
+                  const active = selectedKey === field.key;
+                  return (
+                    <div
+                      key={field.key}
+                      onClick={() => setSelectedKey(field.key)}
+                      className={`px-3 py-2 rounded-lg border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-blue-50/70 border-blue-600'
+                          : 'bg-white border-slate-200 hover:bg-slate-100/70'
+                      }`}
+                    >
+                      <label
+                        className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={field.enabled}
+                          onChange={(e) =>
+                            updateField(field.key, { enabled: e.target.checked })
+                          }
+                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+                        />
+                        <span>{field.label}</span>
+                      </label>
+                      <span className="text-[11px] font-mono text-slate-400">
+                        {Math.round(field.x)}%, {Math.round(field.y)}%
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Selected Field Typography */}
+            {selectedField && (
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="text-xs font-semibold text-slate-900">
+                  Style for “{selectedField.label}”
+                </div>
+
+                <div>
+                  <span className="block text-[11px] font-medium text-slate-600 mb-1.5">
+                    Text Size
+                  </span>
+                  <div className="grid grid-cols-4 gap-1">
+                    {(['sm', 'md', 'lg', 'xl'] as const).map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => updateField(selectedField.key, { fontSize: sz })}
+                        className={`py-1 text-xs font-medium rounded border uppercase ${
+                          selectedField.fontSize === sz
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-white text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        {sz}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <span className="block text-[11px] font-medium text-slate-600 mb-1.5">
+                    Text Color
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {COLOR_SWATCHES.map((c) => (
+                      <button
+                        key={c.value}
+                        type="button"
+                        title={c.label}
+                        onClick={() => updateField(selectedField.key, { color: c.value })}
+                        className={`w-6 h-6 rounded-full border-2 ${
+                          selectedField.color === c.value
+                            ? 'border-blue-600 scale-110'
+                            : 'border-slate-300'
+                        }`}
+                        style={{ backgroundColor: c.value }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Right: Interactive Drag-and-Drop Certificate Canvas */}
+          <div className="lg:col-span-8 space-y-2.5">
+            <div className="flex items-center justify-between text-xs text-slate-500">
+              <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                <Move className="w-3.5 h-3.5 text-blue-600" />
+                Drag any item below to choose where it appears on the certificate
+              </span>
+              <span>Preview</span>
+            </div>
+
+            <div
+              ref={canvasRef}
+              onPointerMove={handlePointerMove}
+              onPointerUp={stopDrag}
+              onPointerLeave={stopDrag}
+              style={{ containerType: 'inline-size' }}
+              className="relative w-full aspect-[1400/960] bg-white border-2 border-slate-800 rounded-xl overflow-hidden select-none shadow-sm touch-none"
+            >
+              {resolved.templateImageUrl ? (
+                <img
+                  src={resolved.templateImageUrl}
+                  alt="Uploaded certificate template"
+                  className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                />
+              ) : (
+                <div className="absolute inset-[2.6%] border border-slate-300 rounded-lg flex flex-col items-center pt-[5.5%] pointer-events-none px-[6%]">
+                  <div className="w-[10%] h-[4px] bg-blue-600 rounded-full mb-[2.2%]" />
+                  <p
+                    style={{ fontSize: 'clamp(7px, 1.35cqw, 18px)' }}
+                    className="font-semibold tracking-widest uppercase text-blue-600 text-center leading-tight"
+                  >
+                    {resolved.subtitleText}
+                  </p>
+                  <h3
+                    style={{ fontSize: 'clamp(14px, 3.6cqw, 48px)' }}
+                    className="font-semibold text-slate-900 mt-[1%] text-center leading-tight"
+                  >
+                    {resolved.titleText}
+                  </h3>
+                </div>
+              )}
+
+              {resolved.fields
+                .filter((f) => f.enabled)
+                .map((field) => {
+                  const isSelected = selectedKey === field.key;
+                  const sample = SAMPLE_PREVIEW_TEXT[field.key](topic);
+                  const styleDef = FONT_SIZE_STYLES[field.fontSize];
+                  return (
+                    <div
+                      key={field.key}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        setSelectedKey(field.key);
+                        setDraggingKey(field.key);
+                      }}
+                      style={{
+                        left: `${field.x}%`,
+                        top: `${field.y}%`,
+                        transform: 'translate(-50%, -50%)',
+                        color: field.color,
+                        fontSize: styleDef.fontSize,
+                        fontWeight: styleDef.fontWeight,
+                      }}
+                      className={`absolute cursor-grab active:cursor-grabbing px-2 py-0.5 rounded-md transition-shadow text-center max-w-[86%] leading-tight [overflow-wrap:anywhere] ${
+                        isSelected
+                          ? 'ring-2 ring-blue-600 bg-blue-500/10'
+                          : 'hover:ring-1 hover:ring-slate-400/70'
+                      }`}
+                    >
+                      {sample}
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
