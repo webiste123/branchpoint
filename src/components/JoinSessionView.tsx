@@ -4,6 +4,7 @@ import type { Scenario, PlayerProfile } from '../types/scenario';
 import { CharacterAvatar } from './CharacterAvatar';
 import { DEFAULT_PLAYER_PROFILE } from './CharacterCustomizer';
 import { BACKDROPS } from '../data/backdrops';
+import { safeFetchJson, decodeScenarioFromStaticShare } from '../utils/api';
 
 const COMPLETED_SESSIONS_KEY = 'branchpoint_completed_sessions_v1';
 
@@ -29,6 +30,7 @@ function isSessionCompletedLocally(code: string): boolean {
 
 interface JoinSessionViewProps {
   initialCode?: string;
+  initialStaticPlay?: string;
   isGuestLocked?: boolean;
   defaultProfile: PlayerProfile;
   onStartHostedPlay: (
@@ -42,6 +44,7 @@ interface JoinSessionViewProps {
 
 export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
   initialCode = '',
+  initialStaticPlay = '',
   isGuestLocked = false,
   defaultProfile,
   onStartHostedPlay,
@@ -53,6 +56,7 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [expiredMessage, setExpiredMessage] = useState<string | null>(null);
   const [sessionCode, setSessionCode] = useState<string | null>(null);
+  const [isStaticPlayMode, setIsStaticPlayMode] = useState<boolean>(false);
   const [scenario, setScenario] = useState<Scenario | null>(null);
 
   const [playerName, setPlayerName] = useState<string>('');
@@ -75,19 +79,27 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
     setExpiredMessage(null);
 
     try {
-      const res = await fetch(`/api/sessions/${clean}?t=${Date.now()}`, {
+      const result = await safeFetchJson<{
+        expired?: boolean;
+        session?: { scenario: Scenario };
+      }>(`/api/sessions/${clean}?t=${Date.now()}`, {
         cache: 'no-store',
       });
-      const data = await res.json();
-      if (res.status === 410 || data?.expired) {
-        setExpiredMessage(data?.error || 'This session link has expired.');
+
+      if (result.status === 410 || result.data?.expired) {
+        setExpiredMessage(result.error || 'This session link has expired.');
         return;
       }
-      if (!res.ok) {
-        throw new Error(data?.error || 'Session not found.');
+      if (!result.ok || !result.data?.session) {
+        throw new Error(
+          result.isHtmlFallback
+            ? 'Live PIN join is unavailable on static hosting. Ask your host to share from the full app server.'
+            : result.error || 'Session not found.'
+        );
       }
       setSessionCode(clean);
-      setScenario(data.session.scenario);
+      setIsStaticPlayMode(false);
+      setScenario(result.data.session.scenario);
     } catch (err: any) {
       setError(err?.message || 'Unable to join game session.');
     } finally {
@@ -96,11 +108,24 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
   };
 
   useEffect(() => {
+    if (initialStaticPlay) {
+      const decoded = decodeScenarioFromStaticShare(initialStaticPlay);
+      if (decoded) {
+        setScenario(decoded);
+        setSessionCode(`static_${decoded.id}`);
+        setIsStaticPlayMode(true);
+        setLoading(false);
+        return;
+      }
+      setError('Invalid or corrupted shared scenario link.');
+      setLoading(false);
+      return;
+    }
     if (initialCode) {
       fetchSession(initialCode);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialCode]);
+  }, [initialCode, initialStaticPlay]);
 
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,22 +145,34 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
       name: playerName.trim() || assignedPlayer.name || 'Participant',
     };
 
+    if (isStaticPlayMode) {
+      onStartHostedPlay(scenario, finalProfile, '', `static_${Date.now()}`);
+      setJoiningPlay(false);
+      return;
+    }
+
     try {
-      const res = await fetch(`/api/sessions/${sessionCode}/join`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          playerName: finalProfile.name,
-          playerRole: finalProfile.role || '',
-        }),
-      });
-      const data = await res.json();
-      if (res.status === 410) {
-        setExpiredMessage(data?.error || 'This session link has expired.');
+      const startLabel =
+        scenario.nodes[scenario.startNodeId]?.chapterLabel || 'Starting';
+      const result = await safeFetchJson<{ participantId?: string }>(
+        `/api/sessions/${sessionCode}/join`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            playerName: finalProfile.name,
+            playerRole: finalProfile.role || '',
+            currentSceneLabel: startLabel,
+          }),
+        }
+      );
+
+      if (result.status === 410) {
+        setExpiredMessage(result.error || 'This session link has expired.');
         setJoiningPlay(false);
         return;
       }
-      const participantId = data?.participantId || `p_${Date.now()}`;
+      const participantId = result.data?.participantId || `p_${Date.now()}`;
       onStartHostedPlay(scenario, finalProfile, sessionCode, participantId);
     } catch {
       onStartHostedPlay(scenario, finalProfile, sessionCode, `p_${Date.now()}`);
@@ -148,8 +185,8 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
     return (
       <div className="min-h-[80vh] flex items-center justify-center px-6">
         <div className="text-center space-y-3">
-          <Loader2 className="w-8 h-8 animate-spin text-blue-600 mx-auto" />
-          <p className="text-sm text-slate-600">Loading scenario...</p>
+          <Loader2 className="w-9 h-9 animate-spin text-[#46178F] mx-auto" />
+          <p className="text-sm font-bold text-[#46178F]">Loading scenario...</p>
         </div>
       </div>
     );
@@ -158,12 +195,14 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
   if (expiredMessage) {
     return (
       <div className="max-w-md mx-auto px-6 py-20">
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4 shadow-sm">
-          <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center mx-auto">
-            <Lock className="w-5 h-5" />
+        <div className="bg-white border-2 border-purple-100 rounded-3xl p-8 text-center space-y-4 shadow-sm">
+          <div className="w-14 h-14 rounded-2xl bg-purple-100 text-[#46178F] flex items-center justify-center mx-auto">
+            <Lock className="w-6 h-6" />
           </div>
-          <h1 className="text-xl font-semibold text-slate-900">Session Link Expired</h1>
-          <p className="text-sm text-slate-600">{expiredMessage}</p>
+          <h1 className="text-2xl font-bold text-slate-900 font-display">
+            Session Link Expired
+          </h1>
+          <p className="text-sm font-medium text-slate-600">{expiredMessage}</p>
         </div>
       </div>
     );
@@ -172,11 +211,15 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
   if (!scenario || !sessionCode) {
     return (
       <div className="max-w-md mx-auto px-6 py-16">
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-6 shadow-sm">
+        <div className="bg-white border-2 border-purple-100 rounded-3xl p-6 sm:p-8 space-y-6 shadow-sm">
           <div>
-            <p className="text-xs font-medium text-blue-600 mb-1">Join Live Session</p>
-            <h1 className="text-2xl font-semibold text-slate-900">Enter Game PIN</h1>
-            <p className="text-sm text-slate-600 mt-1">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-[#46178F] mb-1">
+              Join Live Session
+            </p>
+            <h1 className="text-3xl font-bold text-slate-900 font-display">
+              Enter Game PIN
+            </h1>
+            <p className="text-sm font-medium text-slate-600 mt-1">
               Enter the 6-digit PIN shared by your facilitator.
             </p>
           </div>
@@ -188,11 +231,11 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
               maxLength={8}
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value.replace(/[^0-9]/g, ''))}
-              className="w-full px-4 py-3 text-center text-2xl font-mono font-bold tracking-widest text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-blue-600"
+              className="w-full px-4 py-3.5 text-center text-3xl font-mono font-bold tracking-widest text-[#46178F] bg-[#F7F5FF] border-2 border-purple-200 rounded-2xl focus:outline-none focus:bg-white focus:border-[#46178F]"
             />
 
             {error && (
-              <div className="flex items-start gap-2 p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
+              <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-50 border-2 border-rose-200 text-xs font-semibold text-rose-800">
                 <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>{error}</span>
               </div>
@@ -200,7 +243,7 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
 
             <button
               type="submit"
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-white bg-blue-600 rounded-xl hover:bg-blue-700"
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-extrabold text-white bg-[#46178F] hover:bg-[#5c23b5] border-b-4 border-[#2b0b5e] rounded-2xl active:translate-y-0.5"
             >
               Continue
               <ArrowRight className="w-4 h-4" />
@@ -211,7 +254,7 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
             <button
               type="button"
               onClick={onBackHome}
-              className="w-full text-xs text-slate-500 hover:text-slate-900"
+              className="w-full text-xs font-bold text-slate-500 hover:text-[#46178F]"
             >
               Back
             </button>
@@ -228,7 +271,7 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
       <form
         onSubmit={handleBeginPlay}
         noValidate
-        className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm"
+        className="bg-white border-2 border-purple-100 rounded-3xl overflow-hidden shadow-sm"
       >
         <div className="relative h-48 bg-slate-900 flex items-end justify-between px-6 pt-6">
           <img
@@ -237,9 +280,11 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
             referrerPolicy="no-referrer"
             className="absolute inset-0 w-full h-full object-cover opacity-80"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#1B0740]/90 via-slate-950/30 to-transparent" />
           <div className="relative z-10 pb-4 text-white">
-            <h1 className="text-xl font-semibold">{scenario.topic}</h1>
+            <h1 dir="auto" className="text-xl font-bold font-display">
+              {scenario.topic}
+            </h1>
           </div>
           <CharacterAvatar
             appearance={assignedPlayer}
@@ -253,21 +298,22 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
           <div>
             <label
               htmlFor="guest-name"
-              className="block text-xs font-medium text-slate-700 mb-1"
+              className="block text-xs font-bold text-slate-700 mb-1.5"
             >
               Your Name
             </label>
             <input
               id="guest-name"
               type="text"
+              dir="auto"
               value={playerName}
               onChange={(e) => setPlayerName(e.target.value)}
-              className="w-full px-3 py-2.5 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+              className="w-full px-4 py-3 text-sm font-bold text-slate-900 bg-[#F7F5FF] border-2 border-purple-200 rounded-xl focus:outline-none focus:bg-white focus:border-[#46178F]"
             />
           </div>
 
           {error && (
-            <div className="flex items-start gap-2 p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
+            <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-50 border-2 border-rose-200 text-xs font-semibold text-rose-800">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
               <span>{error}</span>
             </div>
@@ -276,14 +322,14 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
           <button
             type="submit"
             disabled={joiningPlay}
-            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-white bg-blue-600 rounded-xl hover:bg-blue-700 transition-colors disabled:opacity-60"
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-extrabold text-white bg-[#26890C] hover:bg-[#1f7209] border-b-4 border-[#155205] rounded-2xl transition-all active:translate-y-0.5 disabled:opacity-60"
           >
             {joiningPlay ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
-              <Play className="w-4 h-4" />
+              <Play className="w-4 h-4 fill-white" />
             )}
-            Play Now
+            Play Now!
           </button>
         </div>
       </form>

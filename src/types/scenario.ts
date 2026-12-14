@@ -53,11 +53,12 @@ export interface ScenarioNPC {
   name: string;
   role: string;
   bio: string;
-  initialTrust: number; // 0 to 100
+  initialTrust?: number;
   avatar: AvatarAppearance;
 }
 
 export interface DialogueBeat {
+  id?: string;
   speakerId: string; // 'player' | 'narrator' | npc.id
   expression: Expression;
   text: string;
@@ -75,7 +76,8 @@ export interface StoryChoice {
   approachLabel: string;
   isCorrect: boolean;
   feedback: string;
-  relationshipImpacts: RelationshipImpact[];
+  characterReactions?: Record<string, Expression>;
+  relationshipImpacts?: RelationshipImpact[];
   nextNodeId: string;
 }
 
@@ -84,6 +86,10 @@ export interface StoryNode {
   chapterLabel: string;
   setting: BackdropKey;
   customBackdropUrl?: string;
+  backdropFit?: 'cover' | 'contain';
+  backdropScale?: number; // 50 to 200 percent
+  backdropPosX?: number; // 0 to 100 percent
+  backdropPosY?: number; // 0 to 100 percent
   stageNpcIds: string[];
   includePlayerOnStage?: boolean;
   pointsOverride?: number;
@@ -111,6 +117,7 @@ export interface CertificateFieldPlacement {
   x: number; // 0..100 percentage across certificate width
   y: number; // 0..100 percentage down certificate height
   fontSize: 'sm' | 'md' | 'lg' | 'xl';
+  fontFamily?: string;
   color: string;
 }
 
@@ -119,6 +126,7 @@ export interface CertificateConfig {
   templateImageUrl?: string;
   titleText: string;
   subtitleText: string;
+  titleFontFamily?: string;
   fields: CertificateFieldPlacement[];
 }
 
@@ -148,7 +156,6 @@ export interface DecisionRecord {
   timedOut: boolean;
   pointsEarned: number;
   feedback: string;
-  relationshipImpacts: RelationshipImpact[];
 }
 
 export interface CompletedRun {
@@ -164,7 +171,6 @@ export interface CompletedRun {
   totalDecisions: number;
   endingTitle: string;
   endingOutcomeType: 'optimal' | 'mixed' | 'strained';
-  finalTrust: Record<string, number>;
   decisions: DecisionRecord[];
 }
 
@@ -173,12 +179,14 @@ export interface ParticipantResult {
   playerName: string;
   playerRole: string;
   status?: 'playing' | 'completed';
+  currentSceneLabel?: string;
   totalPoints: number;
   maxPossiblePoints: number;
   correctCount: number;
   totalDecisions: number;
   endingTitle: string;
   completedAt: string;
+  decisions?: DecisionRecord[];
 }
 
 export interface HostedSession {

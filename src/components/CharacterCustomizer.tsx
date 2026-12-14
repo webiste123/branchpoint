@@ -152,10 +152,12 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-10">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8 pb-6 border-b border-slate-200">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8 pb-6 border-b border-purple-200/70">
         <div>
-          <p className="text-xs font-medium text-blue-600 mb-1">Character Studio</p>
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-900">
+          <p className="text-xs font-extrabold uppercase tracking-wider text-[#46178F] mb-1">
+            Character Studio
+          </p>
+          <h1 className="font-display text-3xl font-bold tracking-tight text-slate-900">
             Customize or Upload Your Character
           </h1>
           <p className="text-sm text-slate-600 mt-1.5 max-w-2xl">
@@ -167,7 +169,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
           <button
             type="button"
             onClick={() => onChange(DEFAULT_PLAYER_PROFILE)}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-bold text-[#46178F] bg-white border-2 border-[#46178F]/25 rounded-xl hover:bg-[#46178F]/5 transition-colors whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-4 h-4" />
             Reset
@@ -175,7 +177,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
           <button
             type="button"
             onClick={handleSave}
-            className="inline-flex items-center gap-2 px-5 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-[#46178F] border-b-4 border-[#2f0e63] rounded-xl hover:bg-[#3b127a] active:border-b-0 active:translate-y-0.5 transition-all whitespace-nowrap shrink-0"
           >
             {savedNotice ? <Check className="w-4 h-4" /> : null}
             {savedNotice ? 'Saved' : 'Save & Continue'}
@@ -185,15 +187,15 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left: Live Stage Preview + Identity + Per-Style Uploads */}
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="relative h-80 w-full overflow-hidden bg-slate-900">
+        <div className="lg:col-span-5 bg-white border-2 border-purple-200/70 rounded-2xl overflow-hidden shadow-sm">
+          <div className="relative h-80 w-full overflow-hidden bg-[#25076B]">
             <img
               src={BACKDROPS.boardroom.imageUrl}
               alt="Stage backdrop preview"
               referrerPolicy="no-referrer"
-              className="absolute inset-0 w-full h-full object-cover opacity-85"
+              className="absolute inset-0 w-full h-full object-cover opacity-80"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/25 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#190548]/95 via-[#25076B]/30 to-transparent" />
             <div className="relative z-10 h-full flex flex-col items-center justify-end pb-2">
               <CharacterAvatar
                 appearance={profile}
@@ -217,16 +219,16 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
               <span className="block text-xs font-medium text-slate-600 mb-2">
                 Preview Expression Style
               </span>
-              <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-lg">
+              <div className="grid grid-cols-3 gap-1.5 bg-purple-50 p-1 rounded-xl">
                 {EXPRESSION_UPLOAD_SLOTS.map((item) => (
                   <button
                     key={item.key}
                     type="button"
                     onClick={() => setPreviewExpression(item.key)}
-                    className={`py-1.5 px-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap truncate ${
+                    className={`py-1.5 px-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap truncate ${
                       previewExpression === item.key
-                        ? 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-[#46178F] text-white shadow-sm'
+                        : 'text-slate-600 hover:text-[#46178F]'
                     }`}
                   >
                     {item.label}
@@ -291,7 +293,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                             fileInputRef.current?.click();
                           }}
                           title={`Upload ${slot.label} image`}
-                          className="p-1.5 text-slate-600 hover:text-blue-600 rounded hover:bg-blue-50"
+                          className="p-1.5 text-slate-600 hover:text-[#46178F] rounded-lg hover:bg-purple-50"
                         >
                           <Upload className="w-3.5 h-3.5" />
                         </button>
@@ -328,14 +330,14 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                   maxLength={32}
                   value={profile.name}
                   onChange={(e) => updateField('name', e.target.value)}
-                  className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  className="w-full px-3 py-2 text-sm text-slate-900 bg-white border-2 border-slate-200 rounded-xl focus:outline-none focus:border-[#46178F]"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="player-role"
-                  className="block text-xs font-medium text-slate-700 mb-1"
+                  className="block text-xs font-bold text-slate-700 mb-1"
                 >
                   Job Title / Role
                 </label>
@@ -345,7 +347,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                   maxLength={40}
                   value={profile.role}
                   onChange={(e) => updateField('role', e.target.value)}
-                  className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  className="w-full px-3 py-2 text-sm text-slate-900 bg-white border-2 border-slate-200 rounded-xl focus:outline-none focus:border-[#46178F]"
                 />
               </div>
             </div>
@@ -354,12 +356,12 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
 
         {/* Right: Appearance Controls */}
         <div
-          className={`lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-6 ${
+          className={`lg:col-span-7 bg-white border-2 border-purple-200/70 rounded-2xl p-6 space-y-6 shadow-sm ${
             hasAnyUpload ? 'opacity-60' : ''
           }`}
         >
           {hasAnyUpload && (
-            <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-800 flex items-center justify-between gap-3">
+            <div className="p-3 rounded-xl bg-purple-50 border border-purple-200 text-xs text-[#46178F] flex items-center justify-between gap-3">
               <span>
                 Using uploaded character images. Clear uploads on the left to return to the
                 built-in avatar builder.
@@ -367,7 +369,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
               <button
                 type="button"
                 onClick={handleClearAllUploads}
-                className="font-semibold text-blue-700 hover:underline shrink-0"
+                className="font-bold text-[#46178F] hover:underline shrink-0"
               >
                 Use Builder
               </button>
@@ -390,7 +392,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                     aria-label={tone.label}
                     className={`w-11 h-11 rounded-full transition-transform flex items-center justify-center border-2 ${
                       selected
-                        ? 'border-blue-600 scale-105 ring-2 ring-blue-600/20'
+                        ? 'border-[#46178F] scale-105 ring-2 ring-[#46178F]/25'
                         : 'border-slate-200 hover:scale-105'
                     }`}
                     style={{ backgroundColor: tone.value }}
@@ -404,7 +406,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
 
           {/* Hairstyle */}
           <div className="pt-5 border-t border-slate-100">
-            <h2 className="text-sm font-semibold text-slate-900 mb-3">Hairstyle</h2>
+            <h2 className="font-display text-sm font-bold text-slate-900 mb-3">Hairstyle</h2>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {HAIR_STYLES.map((style) => {
                 const active = profile.hairStyle === style.value;
@@ -414,10 +416,10 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                     type="button"
                     disabled={hasAnyUpload}
                     onClick={() => updateField('hairStyle', style.value)}
-                    className={`px-3 py-2.5 text-xs font-medium rounded-lg border text-left transition-colors whitespace-nowrap truncate ${
+                    className={`px-3 py-2.5 text-xs font-bold rounded-xl border-2 text-left transition-colors whitespace-nowrap truncate ${
                       active
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        ? 'bg-[#46178F] text-white border-[#46178F]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-purple-50/40'
                     }`}
                   >
                     {style.label}
@@ -429,7 +431,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
 
           {/* Hair Color */}
           <div className="pt-5 border-t border-slate-100">
-            <h2 className="text-sm font-semibold text-slate-900 mb-3">Hair Color</h2>
+            <h2 className="font-display text-sm font-bold text-slate-900 mb-3">Hair Color</h2>
             <div className="flex flex-wrap gap-3">
               {HAIR_COLORS.map((color) => {
                 const selected = profile.hairColor === color.value;
@@ -443,7 +445,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                     aria-label={color.label}
                     className={`w-10 h-10 rounded-full border-2 flex items-center justify-center transition-transform ${
                       selected
-                        ? 'border-blue-600 scale-105 ring-2 ring-blue-600/20'
+                        ? 'border-[#46178F] scale-105 ring-2 ring-[#46178F]/25'
                         : 'border-slate-200 hover:scale-105'
                     }`}
                     style={{ backgroundColor: color.value }}
@@ -457,7 +459,9 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
 
           {/* Professional Attire */}
           <div className="pt-5 border-t border-slate-100">
-            <h2 className="text-sm font-semibold text-slate-900 mb-3">Professional Attire</h2>
+            <h2 className="font-display text-sm font-bold text-slate-900 mb-3">
+              Professional Attire
+            </h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-4">
               {OUTFIT_STYLES.map((outfit) => {
                 const active = profile.outfitStyle === outfit.value;
@@ -467,10 +471,10 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                     type="button"
                     disabled={hasAnyUpload}
                     onClick={() => updateField('outfitStyle', outfit.value)}
-                    className={`px-3 py-2.5 text-xs font-medium rounded-lg border text-left transition-colors whitespace-nowrap truncate ${
+                    className={`px-3 py-2.5 text-xs font-bold rounded-xl border-2 text-left transition-colors whitespace-nowrap truncate ${
                       active
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        ? 'bg-[#46178F] text-white border-[#46178F]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-purple-50/40'
                     }`}
                   >
                     {outfit.label}
@@ -480,7 +484,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <span className="text-xs font-medium text-slate-600 mr-1">Attire Palette</span>
+              <span className="text-xs font-bold text-slate-600 mr-1">Attire Palette</span>
               {OUTFIT_COLORS.map((color) => {
                 const selected = profile.outfitColor === color.value;
                 return (
@@ -493,7 +497,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                     aria-label={color.label}
                     className={`w-8 h-8 rounded-full border-2 flex items-center justify-center transition-transform ${
                       selected
-                        ? 'border-blue-600 scale-110 ring-2 ring-blue-600/20'
+                        ? 'border-[#46178F] scale-110 ring-2 ring-[#46178F]/25'
                         : 'border-slate-200 hover:scale-105'
                     }`}
                     style={{ backgroundColor: color.value }}
@@ -507,7 +511,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
 
           {/* Eyewear */}
           <div className="pt-5 border-t border-slate-100">
-            <h2 className="text-sm font-semibold text-slate-900 mb-3">Eyewear</h2>
+            <h2 className="font-display text-sm font-bold text-slate-900 mb-3">Eyewear</h2>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {EYEWEAR_STYLES.map((item) => {
                 const active = profile.eyewear === item.value;
@@ -517,10 +521,10 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                     type="button"
                     disabled={hasAnyUpload}
                     onClick={() => updateField('eyewear', item.value)}
-                    className={`px-3 py-2.5 text-xs font-medium rounded-lg border text-left transition-colors whitespace-nowrap truncate ${
+                    className={`px-3 py-2.5 text-xs font-bold rounded-xl border-2 text-left transition-colors whitespace-nowrap truncate ${
                       active
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        ? 'bg-[#46178F] text-white border-[#46178F]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-purple-50/40'
                     }`}
                   >
                     {item.label}

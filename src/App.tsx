@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import type { Scenario, PlayerProfile, CompletedRun } from './types/scenario';
+import type { Scenario, PlayerProfile, CompletedRun, DecisionRecord } from './types/scenario';
 import {
   CharacterCustomizer,
   DEFAULT_PLAYER_PROFILE,
@@ -16,6 +16,7 @@ import { FinalDebrief } from './components/FinalDebrief';
 import { ResultsHistory } from './components/ResultsHistory';
 import { HostSessionModal } from './components/HostSessionModal';
 import { JoinSessionView, markSessionCompletedLocally } from './components/JoinSessionView';
+import { safeFetchJson } from './utils/api';
 
 type AppView =
   | 'library'
@@ -39,9 +40,14 @@ export default function App() {
       ? new URLSearchParams(window.location.search).get('join') || ''
       : '';
 
-  const isGuestLocked = Boolean(urlJoinCode);
+  const initialStaticPlay =
+    typeof window !== 'undefined' && window.location.hash.startsWith('#play=')
+      ? window.location.hash.slice('#play='.length)
+      : '';
 
-  const [view, setView] = useState<AppView>(urlJoinCode ? 'join' : 'library');
+  const isGuestLocked = Boolean(urlJoinCode || initialStaticPlay);
+
+  const [view, setView] = useState<AppView>(isGuestLocked ? 'join' : 'library');
 
   const [playerProfile, setPlayerProfile] = useState<PlayerProfile>(() => {
     try {
@@ -192,14 +198,16 @@ export default function App() {
 
   const handleHostedProgress = useCallback(
     async (stats: {
+      currentSceneLabel: string;
       totalPoints: number;
       maxPossiblePoints: number;
       correctCount: number;
       totalDecisions: number;
+      decisions: DecisionRecord[];
     }) => {
       if (!joinedSessionCode || !joinedParticipantId) return;
       try {
-        await fetch(`/api/sessions/${joinedSessionCode}/progress`, {
+        await safeFetchJson(`/api/sessions/${joinedSessionCode}/progress`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -242,7 +250,8 @@ export default function App() {
   };
 
   const handleCompleteRun = async (run: CompletedRun) => {
-    if (!joinedSessionCode) {
+    const isGuestRun = isGuestLocked || Boolean(joinedSessionCode);
+    if (!isGuestRun) {
       setCompletedRuns((prev) => [run, ...prev].slice(0, 30));
     }
     setActiveRun(run);
@@ -252,7 +261,7 @@ export default function App() {
     if (joinedSessionCode) {
       markSessionCompletedLocally(joinedSessionCode);
       try {
-        await fetch(`/api/sessions/${joinedSessionCode}/submit`, {
+        await safeFetchJson(`/api/sessions/${joinedSessionCode}/submit`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -264,6 +273,7 @@ export default function App() {
             correctCount: run.correctCount,
             totalDecisions: run.totalDecisions,
             endingTitle: run.endingTitle,
+            decisions: run.decisions,
           }),
         });
       } catch {}
@@ -283,9 +293,9 @@ export default function App() {
     view === 'playing' || view === 'join' || isHostedParticipant;
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex flex-col bg-[#F7F5FF] text-slate-900">
       {!hideFacilitatorHeader && (
-        <header className="no-print bg-white border-b border-slate-200 sticky top-0 z-40">
+        <header className="no-print bg-white border-b-2 border-[#46178F]/15 sticky top-0 z-40">
           <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
             <button
               type="button"
@@ -293,19 +303,19 @@ export default function App() {
                 setJoinedSessionCode(null);
                 setView('library');
               }}
-              className="font-display text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 hover:text-blue-600 transition-colors"
+              className="font-display text-2xl font-bold tracking-tight text-[#46178F] whitespace-nowrap shrink-0 hover:opacity-85 transition-opacity"
             >
               BranchPoint
             </button>
 
-            <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
+            <nav className="hidden md:flex items-center gap-6 text-sm font-bold">
               <button
                 type="button"
                 onClick={() => setView('library')}
                 className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
                   view === 'library'
-                    ? 'border-blue-600 text-slate-900'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                    ? 'border-[#46178F] text-[#46178F]'
+                    : 'border-transparent text-slate-600 hover:text-[#46178F]'
                 }`}
               >
                 Scenarios
@@ -315,8 +325,8 @@ export default function App() {
                 onClick={handleOpenNewScenario}
                 className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
                   view === 'facilitator'
-                    ? 'border-blue-600 text-slate-900'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                    ? 'border-[#46178F] text-[#46178F]'
+                    : 'border-transparent text-slate-600 hover:text-[#46178F]'
                 }`}
               >
                 Story Studio
@@ -326,8 +336,8 @@ export default function App() {
                 onClick={() => setView('character')}
                 className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
                   view === 'character'
-                    ? 'border-blue-600 text-slate-900'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                    ? 'border-[#46178F] text-[#46178F]'
+                    : 'border-transparent text-slate-600 hover:text-[#46178F]'
                 }`}
               >
                 Character
@@ -337,8 +347,8 @@ export default function App() {
                 onClick={() => setView('results')}
                 className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
                   view === 'results' || view === 'debrief'
-                    ? 'border-blue-600 text-slate-900'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                    ? 'border-[#46178F] text-[#46178F]'
+                    : 'border-transparent text-slate-600 hover:text-[#46178F]'
                 }`}
               >
                 Results
@@ -349,7 +359,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleHeaderPrimaryClick}
-                className="px-4 py-2 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+                className="px-4 py-2 text-xs font-bold text-white bg-[#46178F] border-b-4 border-[#2f0e63] rounded-xl hover:bg-[#3b127a] active:border-b-0 active:translate-y-0.5 transition-all whitespace-nowrap shrink-0"
               >
                 {view === 'facilitator' && isEditingInStudio
                   ? headerSavedFeedback
@@ -360,12 +370,12 @@ export default function App() {
             </div>
           </div>
 
-          <nav className="flex md:hidden items-center gap-4 px-6 pb-2.5 overflow-x-auto text-xs font-medium border-t border-slate-100 pt-2">
+          <nav className="flex md:hidden items-center gap-4 px-6 pb-2.5 overflow-x-auto text-xs font-bold border-t border-slate-100 pt-2">
             <button
               type="button"
               onClick={() => setView('library')}
               className={`whitespace-nowrap shrink-0 ${
-                view === 'library' ? 'text-blue-600 font-semibold' : 'text-slate-600'
+                view === 'library' ? 'text-[#46178F]' : 'text-slate-600'
               }`}
             >
               Scenarios
@@ -374,7 +384,7 @@ export default function App() {
               type="button"
               onClick={handleOpenNewScenario}
               className={`whitespace-nowrap shrink-0 ${
-                view === 'facilitator' ? 'text-blue-600 font-semibold' : 'text-slate-600'
+                view === 'facilitator' ? 'text-[#46178F]' : 'text-slate-600'
               }`}
             >
               Story Studio
@@ -383,7 +393,7 @@ export default function App() {
               type="button"
               onClick={() => setView('character')}
               className={`whitespace-nowrap shrink-0 ${
-                view === 'character' ? 'text-blue-600 font-semibold' : 'text-slate-600'
+                view === 'character' ? 'text-[#46178F]' : 'text-slate-600'
               }`}
             >
               Character
@@ -392,7 +402,7 @@ export default function App() {
               type="button"
               onClick={() => setView('results')}
               className={`whitespace-nowrap shrink-0 ${
-                view === 'results' ? 'text-blue-600 font-semibold' : 'text-slate-600'
+                view === 'results' ? 'text-[#46178F]' : 'text-slate-600'
               }`}
             >
               Results
@@ -444,6 +454,7 @@ export default function App() {
         {view === 'join' && (
           <JoinSessionView
             initialCode={urlJoinCode}
+            initialStaticPlay={initialStaticPlay}
             isGuestLocked={isGuestLocked}
             defaultProfile={playerProfile}
             onStartHostedPlay={handleStartHostedPlay}

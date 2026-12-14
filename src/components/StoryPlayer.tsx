@@ -4,6 +4,10 @@ import {
   ArrowRight,
   ChevronRight,
   LogOut,
+  Triangle,
+  Diamond,
+  Circle,
+  Square,
 } from 'lucide-react';
 import type {
   Scenario,
@@ -21,14 +25,39 @@ interface StoryPlayerProps {
   playerProfile: PlayerProfile;
   isGuestSession?: boolean;
   onProgress?: (stats: {
+    currentSceneLabel: string;
     totalPoints: number;
     maxPossiblePoints: number;
     correctCount: number;
     totalDecisions: number;
+    decisions: DecisionRecord[];
   }) => void;
   onComplete: (run: CompletedRun) => void;
   onExit: () => void;
 }
+
+const KAHOOT_CHOICE_STYLES = [
+  {
+    bg: 'bg-[#E21B3C] hover:bg-[#c81633] border-[#a50f28]',
+    badgeBg: 'bg-black/20',
+    Icon: Triangle,
+  },
+  {
+    bg: 'bg-[#1368CE] hover:bg-[#0f58b0] border-[#0b4287]',
+    badgeBg: 'bg-black/20',
+    Icon: Diamond,
+  },
+  {
+    bg: 'bg-[#D89E00] hover:bg-[#be8b00] border-[#966d00]',
+    badgeBg: 'bg-black/20',
+    Icon: Circle,
+  },
+  {
+    bg: 'bg-[#26890C] hover:bg-[#1f7209] border-[#165406]',
+    badgeBg: 'bg-black/20',
+    Icon: Square,
+  },
+];
 
 export const StoryPlayer: React.FC<StoryPlayerProps> = ({
   scenario,
@@ -67,14 +96,6 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
   const [correctCount, setCorrectCount] = useState<number>(0);
   const [decisions, setDecisions] = useState<DecisionRecord[]>([]);
 
-  const [trustMap, setTrustMap] = useState<Record<string, number>>(() => {
-    const init: Record<string, number> = {};
-    scenario.npcs.forEach((npc) => {
-      init[npc.id] = npc.initialTrust;
-    });
-    return init;
-  });
-
   const [timeLeft, setTimeLeft] = useState<number>(scenario.secondsPerDecision);
   const lastTickRef = useRef<number | null>(null);
 
@@ -82,6 +103,10 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
     scenario.nodes[currentNodeId] || scenario.nodes[initialStartId];
   const backdrop = BACKDROPS[currentNode?.setting || 'boardroom'] || BACKDROPS.boardroom;
   const backdropImageUrl = currentNode?.customBackdropUrl || backdrop.imageUrl;
+  const backdropFit = currentNode?.backdropFit === 'contain' ? 'contain' : 'cover';
+  const backdropScale = (currentNode?.backdropScale ?? 100) / 100;
+  const backdropPosX = currentNode?.backdropPosX ?? 50;
+  const backdropPosY = currentNode?.backdropPosY ?? 50;
 
   const currentQuestionPoints =
     currentNode?.pointsOverride !== undefined
@@ -165,6 +190,7 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
       ? playableDialogue[Math.min(beatIndex, playableDialogue.length - 1)]
       : null;
 
+  // Preserve scene/dialogue expressions unless explicitly changed in Decisions -> characterReactions
   const characterExpressions = useMemo(() => {
     const map: Record<string, Expression> = { player: 'neutral' };
     scenario.npcs.forEach((n) => {
@@ -176,21 +202,18 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
         map[beat.speakerId] = beat.expression;
       }
     }
-    if (selectedChoiceResult && currentNode) {
-      if (selectedChoiceResult.choice.isCorrect && !selectedChoiceResult.timedOut) {
-        map.player = 'determined';
-        currentNode.stageNpcIds.forEach((id) => {
-          map[id] = 'happy';
-        });
-      } else {
-        map.player = 'concerned';
-        currentNode.stageNpcIds.forEach((id) => {
-          map[id] = 'frustrated';
+    if (selectedChoiceResult && !selectedChoiceResult.timedOut) {
+      const reactions = selectedChoiceResult.choice.characterReactions;
+      if (reactions) {
+        Object.entries(reactions).forEach(([charId, expr]) => {
+          if (expr) {
+            map[charId] = expr;
+          }
         });
       }
     }
     return map;
-  }, [beatIndex, playableDialogue, scenario.npcs, selectedChoiceResult, currentNode]);
+  }, [beatIndex, playableDialogue, scenario.npcs, selectedChoiceResult]);
 
   const handleSelectChoice = (choice: StoryChoice, timedOut = false) => {
     if (selectedChoiceResult || !currentNode) return;
@@ -201,28 +224,10 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
     const nextScore = isOptimal ? score + earned : score;
     const nextMax = maxPossibleSoFar + currentQuestionPoints;
     const nextCorrect = isOptimal ? correctCount + 1 : correctCount;
-    const nextDecisionCount = decisions.length + 1;
 
     setScore(nextScore);
     setMaxPossibleSoFar(nextMax);
     setCorrectCount(nextCorrect);
-
-    const impacts = timedOut
-      ? currentNode.stageNpcIds.map((npcId) => ({
-          npcId,
-          delta: -8,
-          reason: 'Timed out',
-        }))
-      : choice.relationshipImpacts;
-
-    setTrustMap((prev) => {
-      const updated = { ...prev };
-      impacts.forEach((imp) => {
-        const cur = updated[imp.npcId] ?? 50;
-        updated[imp.npcId] = Math.max(0, Math.min(100, cur + imp.delta));
-      });
-      return updated;
-    });
 
     const record: DecisionRecord = {
       nodeId: currentNode.id,
@@ -236,19 +241,22 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
       timedOut,
       pointsEarned: earned,
       feedback: timedOut ? '' : choice.feedback || '',
-      relationshipImpacts: impacts,
     };
 
+    const nextDecisions = [...decisions, record];
+
     setDecisionPopupOpen(false);
-    setDecisions((prev) => [...prev, record]);
+    setDecisions(nextDecisions);
     setSelectedChoiceResult({ choice, timedOut, pointsEarned: earned });
 
     if (onProgress) {
       onProgress({
+        currentSceneLabel: currentNode.chapterLabel,
         totalPoints: nextScore,
         maxPossiblePoints: nextMax,
         correctCount: nextCorrect,
-        totalDecisions: nextDecisionCount,
+        totalDecisions: nextDecisions.length,
+        decisions: nextDecisions,
       });
     }
   };
@@ -267,7 +275,6 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
       totalDecisions: decisions.length,
       endingTitle: currentNode?.endingTitle || currentNode?.chapterLabel || 'Scenario Complete',
       endingOutcomeType: currentNode?.endingOutcomeType || 'mixed',
-      finalTrust: trustMap,
       decisions,
     };
     onComplete(run);
@@ -338,24 +345,30 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950 flex flex-col overflow-hidden select-none">
-      {/* Full-Screen Background Layer */}
-      <div className={`absolute inset-0 bg-gradient-to-br ${backdrop.fallbackGradient}`}>
+      {/* Full-Screen Configurable Background Layer */}
+      <div className={`absolute inset-0 bg-gradient-to-br ${backdrop.fallbackGradient} overflow-hidden`}>
         <img
           src={backdropImageUrl}
           alt={backdrop.label}
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover transition-opacity duration-300"
+          style={{
+            objectFit: backdropFit,
+            objectPosition: `${backdropPosX}% ${backdropPosY}%`,
+            transform: `scale(${backdropScale})`,
+            transformOrigin: `${backdropPosX}% ${backdropPosY}%`,
+          }}
+          className="w-full h-full transition-all duration-300"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/15 to-slate-950/35" />
+        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/15 to-slate-950/30 pointer-events-none" />
       </div>
 
-      {/* Minimal Top Bar: Exit button ONLY when facilitator is testing (hidden for guest players & no HUD clutter) */}
+      {/* Minimal Top Bar: Exit button ONLY when facilitator is testing */}
       {!isGuestSession && (
         <div className="relative z-30 flex items-center justify-end px-5 sm:px-8 pt-4">
           <button
             type="button"
             onClick={onExit}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-950/55 hover:bg-slate-900/80 backdrop-blur-md border border-white/15 rounded-lg transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#46178F]/85 hover:bg-[#46178F] backdrop-blur-md border-b-2 border-[#2b0b5e] rounded-xl transition-all shadow-lg"
           >
             <LogOut className="w-3.5 h-3.5" />
             Exit
@@ -372,9 +385,9 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
             {playerBubbleText && !showDecisionPopup && (
               <div
                 onClick={selectedChoiceResult ? handleAdvanceNextNode : handleAdvanceDialogue}
-                className="relative max-w-md bg-white text-slate-900 rounded-2xl px-5 py-4 shadow-2xl border border-slate-200 cursor-pointer"
+                className="relative max-w-md bg-white text-slate-900 rounded-3xl px-6 py-4 shadow-2xl border-2 border-[#46178F]/20 cursor-pointer"
               >
-                <p className="text-sm sm:text-[15px] leading-relaxed text-slate-800 font-medium">
+                <p dir="auto" className="text-sm sm:text-base leading-relaxed text-slate-900 font-semibold">
                   “{playerBubbleText}”
                 </p>
 
@@ -389,7 +402,7 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
                         handleAdvanceDialogue();
                       }
                     }}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700"
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#46178F] text-white text-xs font-bold hover:bg-[#5c23b5] transition-colors"
                   >
                     {!selectedChoiceResult && isDialogueFinished && hasChoices
                       ? 'Respond'
@@ -398,7 +411,7 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
                   </button>
                 </div>
 
-                <div className="hidden sm:block absolute -bottom-2.5 left-12 w-5 h-5 bg-white border-r border-b border-slate-200 rotate-45" />
+                <div className="hidden sm:block absolute -bottom-2.5 left-12 w-5 h-5 bg-white border-r-2 border-b-2 border-[#46178F]/20 rotate-45" />
               </div>
             )}
           </div>
@@ -408,9 +421,9 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
             {npcBubbleText && !showDecisionPopup && (
               <div
                 onClick={handleAdvanceDialogue}
-                className="relative max-w-md bg-white text-slate-900 rounded-2xl px-5 py-4 shadow-2xl border border-slate-200 cursor-pointer"
+                className="relative max-w-md bg-white text-slate-900 rounded-3xl px-6 py-4 shadow-2xl border-2 border-[#46178F]/20 cursor-pointer"
               >
-                <p className="text-sm sm:text-[15px] leading-relaxed text-slate-800">
+                <p dir="auto" className="text-sm sm:text-base leading-relaxed text-slate-900 font-semibold">
                   “{npcBubbleText}”
                 </p>
 
@@ -421,14 +434,14 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
                       e.stopPropagation();
                       handleAdvanceDialogue();
                     }}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700"
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#46178F] text-white text-xs font-bold hover:bg-[#5c23b5] transition-colors"
                   >
                     {isDialogueFinished && hasChoices ? 'Respond' : 'Continue'}
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
-                <div className="hidden sm:block absolute -bottom-2.5 right-14 w-5 h-5 bg-white border-r border-b border-slate-200 rotate-45" />
+                <div className="hidden sm:block absolute -bottom-2.5 right-14 w-5 h-5 bg-white border-r-2 border-b-2 border-[#46178F]/20 rotate-45" />
               </div>
             )}
           </div>
@@ -448,8 +461,8 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
                   className="w-36 h-48 sm:w-52 sm:h-68"
                   alt={effectivePlayer.name}
                 />
-                <div className="mt-1 px-3 py-1 rounded-md bg-slate-950/70 backdrop-blur-sm border border-white/10 text-center">
-                  <div className="text-xs font-semibold text-white">
+                <div className="mt-1 px-3.5 py-1 rounded-xl bg-[#46178F]/85 backdrop-blur-sm border border-white/20 text-center shadow-lg">
+                  <div className="text-xs font-bold text-white font-display tracking-wide">
                     {effectivePlayer.name || 'Player'}
                   </div>
                 </div>
@@ -457,7 +470,7 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
             )}
           </div>
 
-          {/* Co-Characters (Right — no Trust% shown during gameplay) */}
+          {/* Co-Characters (Right) */}
           <div className="flex items-end gap-2 sm:gap-6">
             {stageNpcs.map((npc) => (
               <div key={npc.id} className="flex flex-col items-center">
@@ -475,8 +488,10 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
                   className="w-36 h-48 sm:w-52 sm:h-68"
                   alt={npc.name}
                 />
-                <div className="mt-1 px-3 py-1 rounded-md bg-slate-950/70 backdrop-blur-sm border border-white/10 text-center">
-                  <div className="text-xs font-semibold text-white">{npc.name}</div>
+                <div className="mt-1 px-3.5 py-1 rounded-xl bg-slate-950/75 backdrop-blur-sm border border-white/20 text-center shadow-lg">
+                  <div className="text-xs font-bold text-white font-display tracking-wide">
+                    {npc.name}
+                  </div>
                 </div>
               </div>
             ))}
@@ -490,9 +505,9 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
           !selectedChoiceResult && (
             <div
               onClick={handleAdvanceDialogue}
-              className="mt-4 bg-slate-950/85 backdrop-blur-md border border-white/15 rounded-xl p-4 sm:p-5 text-white cursor-pointer hover:border-white/30"
+              className="mt-4 bg-[#25076B]/90 backdrop-blur-md border-2 border-white/20 rounded-2xl p-4 sm:p-5 text-white cursor-pointer hover:border-white/40 shadow-2xl"
             >
-              <p className="text-sm sm:text-base text-slate-100 leading-relaxed">
+              <p dir="auto" className="text-sm sm:text-base text-white font-semibold leading-relaxed">
                 {interpolateText(currentBeat.text)}
               </p>
               {!(currentNode.isEnding && isDialogueFinished) && (
@@ -503,7 +518,7 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
                       e.stopPropagation();
                       handleAdvanceDialogue();
                     }}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-300 hover:text-blue-200"
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-white text-[#46178F] text-xs font-extrabold hover:bg-purple-50"
                   >
                     {isDialogueFinished && hasChoices ? 'Respond' : 'Continue'}
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -513,15 +528,15 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
             </div>
           )}
 
-        {/* Ending CTA (Only reveal results / certificate once game ends!) */}
+        {/* Ending CTA (Only reveal results / certificate once game ends) */}
         {currentNode.isEnding && isDialogueFinished && !selectedChoiceResult && (
-          <div className="mt-4 bg-white/95 backdrop-blur-md border border-slate-200 rounded-xl p-5 shadow-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="mt-4 bg-white/95 backdrop-blur-md border-2 border-[#46178F]/20 rounded-2xl p-5 shadow-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h2 className="text-lg font-semibold text-slate-900">
+              <h2 className="text-xl font-bold text-slate-900 font-display">
                 {currentNode.endingTitle || 'Scenario Complete'}
               </h2>
               {currentNode.endingSummary && (
-                <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                <p dir="auto" className="text-xs sm:text-sm text-slate-600 mt-1 font-medium">
                   {currentNode.endingSummary}
                 </p>
               )}
@@ -529,7 +544,7 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
             <button
               type="button"
               onClick={handleFinishEnding}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-extrabold text-white bg-[#26890C] hover:bg-[#1f7209] border-b-4 border-[#155205] rounded-xl transition-all active:translate-y-0.5 whitespace-nowrap shrink-0 shadow-lg"
             >
               {certificateEnabled ? 'View Certificate' : 'View Results'}
               <ArrowRight className="w-4 h-4" />
@@ -547,7 +562,7 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
                 <button
                   type="button"
                   onClick={() => setCurrentNodeId(nextSequentialNodeId)}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-lg"
+                  className="inline-flex items-center gap-2 px-6 py-3 text-sm font-extrabold text-white bg-[#46178F] hover:bg-[#5c23b5] border-b-4 border-[#2b0b5e] rounded-xl shadow-lg active:translate-y-0.5"
                 >
                   Continue
                   <ArrowRight className="w-4 h-4" />
@@ -556,7 +571,7 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
                 <button
                   type="button"
                   onClick={handleFinishEnding}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-lg"
+                  className="inline-flex items-center gap-2 px-6 py-3 text-sm font-extrabold text-white bg-[#26890C] hover:bg-[#1f7209] border-b-4 border-[#155205] rounded-xl shadow-lg active:translate-y-0.5"
                 >
                   {certificateEnabled ? 'View Certificate' : 'Finish'}
                   <ArrowRight className="w-4 h-4" />
@@ -566,66 +581,72 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
           )}
       </div>
 
-      {/* FAINT TRANSLUCENT DECISION POPUP OVERLAY (no points/results revealed) */}
+      {/* PLAYFUL KAHOOT-STYLE TRANSLUCENT DECISION POPUP OVERLAY */}
       {showDecisionPopup && currentNode.choices && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center p-4 sm:p-6 bg-slate-950/35 backdrop-blur-[3px]">
-          <div className="w-full max-w-2xl bg-slate-900/70 backdrop-blur-md border border-white/20 rounded-2xl p-6 sm:p-7 shadow-2xl text-white space-y-4">
+        <div className="fixed inset-0 z-40 flex items-center justify-center p-4 sm:p-6 bg-[#1B0740]/45 backdrop-blur-[3px]">
+          <div className="w-full max-w-2xl bg-[#25076B]/85 backdrop-blur-md border-2 border-white/25 rounded-3xl p-6 sm:p-7 shadow-2xl text-white space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg sm:text-xl font-semibold text-white">
+              <h2 className="text-xl sm:text-2xl font-bold text-white font-display">
                 What do you say next?
               </h2>
 
               {scenario.timed && (
                 <div
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-mono tabular-nums ${
+                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl border-2 text-sm font-mono font-bold tabular-nums ${
                     timeLeft <= 5
-                      ? 'bg-rose-950/85 border-rose-400/70 text-rose-100'
+                      ? 'bg-[#E21B3C] border-white/60 text-white animate-pulse'
                       : timeLeft <= 10
-                      ? 'bg-amber-950/80 border-amber-400/60 text-amber-100'
-                      : 'bg-slate-950/60 border-white/20 text-white'
+                      ? 'bg-[#D89E00] border-white/50 text-white'
+                      : 'bg-black/35 border-white/25 text-white'
                   }`}
                 >
-                  <Clock className="w-3.5 h-3.5" />
+                  <Clock className="w-4 h-4" />
                   <span>{String(timeLeft).padStart(2, '0')}s</span>
                 </div>
               )}
             </div>
 
             {scenario.timed && (
-              <div className="h-1.5 w-full bg-white/15 rounded-full overflow-hidden">
+              <div className="h-2 w-full bg-white/20 rounded-full overflow-hidden">
                 <div
                   className={`h-full transition-all duration-500 ${
                     timeLeft <= 5
-                      ? 'bg-rose-500'
+                      ? 'bg-[#FF3355]'
                       : timeLeft <= 10
-                      ? 'bg-amber-400'
-                      : 'bg-blue-400'
+                      ? 'bg-[#FFB800]'
+                      : 'bg-[#00C896]'
                   }`}
                   style={{ width: `${timerRatio}%` }}
                 />
               </div>
             )}
 
-            <div className="space-y-2.5 pt-1">
-              {currentNode.choices.map((choice, idx) => (
-                <button
-                  key={choice.id}
-                  type="button"
-                  onClick={() => handleSelectChoice(choice, false)}
-                  className="w-full text-left p-4 rounded-xl bg-white/85 hover:bg-white text-slate-900 border border-white/40 transition-all group shadow-sm"
-                >
-                  <div className="flex items-start gap-3">
-                    <span className="w-6 h-6 rounded-md bg-slate-900/10 group-hover:bg-blue-600 group-hover:text-white text-slate-800 text-xs font-mono font-semibold flex items-center justify-center shrink-0 mt-0.5 transition-colors">
-                      {idx + 1}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium text-slate-900 leading-snug">
-                        “{choice.label || `Option ${idx + 1}`}”
+            <div className="grid grid-cols-1 gap-3 pt-1">
+              {currentNode.choices.map((choice, idx) => {
+                const style = KAHOOT_CHOICE_STYLES[idx % KAHOOT_CHOICE_STYLES.length];
+                const ShapeIcon = style.Icon;
+                return (
+                  <button
+                    key={choice.id}
+                    type="button"
+                    onClick={() => handleSelectChoice(choice, false)}
+                    className={`w-full text-left p-4 rounded-2xl border-b-4 text-white transition-all active:translate-y-0.5 shadow-lg ${style.bg}`}
+                  >
+                    <div className="flex items-center gap-3.5">
+                      <span
+                        className={`w-9 h-9 rounded-xl ${style.badgeBg} flex items-center justify-center shrink-0`}
+                      >
+                        <ShapeIcon className="w-4 h-4 fill-white text-white" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div dir="auto" className="text-sm sm:text-base font-bold text-white leading-snug">
+                          “{choice.label || `Option ${idx + 1}`}”
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

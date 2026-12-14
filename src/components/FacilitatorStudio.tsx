@@ -17,10 +17,13 @@ import {
   GripVertical,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   QrCode,
   UserCheck,
   Award,
   Flag,
+  Maximize2,
+  RotateCcw,
 } from 'lucide-react';
 import type {
   Scenario,
@@ -50,6 +53,7 @@ import {
   EYEWEAR_STYLES,
 } from './CharacterCustomizer';
 import { resizeImageFileToDataUrl } from '../utils/imageUpload';
+import { safeFetchJson } from '../utils/api';
 
 interface FacilitatorStudioProps {
   savedTopics: string[];
@@ -61,6 +65,10 @@ interface FacilitatorStudioProps {
   onPlayScenario: (scenario: Scenario) => void;
   onHostQrSession: (scenario: Scenario) => void;
   onEditorStateChange: (isEditing: boolean, currentScenario: Scenario | null) => void;
+}
+
+function makeBeatId(): string {
+  return `beat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
 function createBlankScenario(params: {
@@ -90,7 +98,6 @@ function createBlankScenario(params: {
         name: 'Character 2',
         role: '',
         bio: '',
-        initialTrust: 50,
         avatar: {
           skinTone: SKIN_TONES[1].value,
           hairStyle: 'bob_cut',
@@ -108,10 +115,15 @@ function createBlankScenario(params: {
         id: startId,
         chapterLabel: 'Scene 1',
         setting: 'boardroom',
+        backdropFit: 'cover',
+        backdropScale: 100,
+        backdropPosX: 50,
+        backdropPosY: 50,
         stageNpcIds: [npcId],
         includePlayerOnStage: true,
         dialogue: [
           {
+            id: makeBeatId(),
             speakerId: npcId,
             expression: 'neutral',
             text: '',
@@ -124,10 +136,15 @@ function createBlankScenario(params: {
         id: endId,
         chapterLabel: 'Ending 1',
         setting: 'coffee_lounge',
+        backdropFit: 'cover',
+        backdropScale: 100,
+        backdropPosX: 50,
+        backdropPosY: 50,
         stageNpcIds: [npcId],
         includePlayerOnStage: true,
         dialogue: [
           {
+            id: makeBeatId(),
             speakerId: 'narrator',
             expression: 'neutral',
             text: '',
@@ -175,9 +192,13 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
   const [selectedCastKey, setSelectedCastKey] = useState<string>('player');
   const [previewExpression, setPreviewExpression] = useState<Expression>('neutral');
 
-  // Drag & Drop ordering state
+  // Drag & Drop ordering state for scenes
   const [draggedNodeId, setDraggedNodeId] = useState<string | null>(null);
   const [dragOverNodeId, setDragOverNodeId] = useState<string | null>(null);
+
+  // Drag & Drop ordering state for conversation lines
+  const [draggedBeat, setDraggedBeat] = useState<{ nodeId: string; index: number } | null>(null);
+  const [dragOverBeat, setDragOverBeat] = useState<{ nodeId: string; index: number } | null>(null);
 
   // Optional AI Auto-Draft inside editor
   const [aiContext, setAiContext] = useState<string>('');
@@ -193,7 +214,6 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
   const backdropInputRef = useRef<HTMLInputElement | null>(null);
   const backdropTargetNodeRef = useRef<string | null>(null);
 
-  // Only sync initialScenario when switching to a DIFFERENT scenario ID (never while typing!)
   useEffect(() => {
     const incomingId = initialScenario?.id || null;
     if (incomingId !== lastSyncedScenarioIdRef.current) {
@@ -260,7 +280,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
     setAiError(null);
     setIsDraftingAi(true);
     try {
-      const response = await fetch('/api/scenarios/generate', {
+      const result = await safeFetchJson<{ scenario: Scenario }>('/api/scenarios/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -271,12 +291,15 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
           pointsPerCorrect: scenario.pointsPerCorrect,
         }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data?.error || 'Failed to draft scenario with AI.');
+      if (!result.ok || !result.data?.scenario) {
+        throw new Error(
+          result.isHtmlFallback
+            ? 'AI Draft requires the active app server (unavailable on static hosting).'
+            : result.error || 'Failed to draft scenario with AI.'
+        );
       }
       const drafted: Scenario = {
-        ...data.scenario,
+        ...result.data.scenario,
         id: scenario.id,
         topic: scenario.topic,
         timed: scenario.timed,
@@ -332,9 +355,13 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
           id: newId,
           chapterLabel: `Ending ${count}`,
           setting: 'coffee_lounge',
+          backdropFit: 'cover',
+          backdropScale: 100,
+          backdropPosX: 50,
+          backdropPosY: 50,
           stageNpcIds: scenario.npcs[0] ? [scenario.npcs[0].id] : [],
           includePlayerOnStage: true,
-          dialogue: [{ speakerId: 'narrator', expression: 'neutral', text: '' }],
+          dialogue: [{ id: makeBeatId(), speakerId: 'narrator', expression: 'neutral', text: '' }],
           isEnding: true,
           endingTitle: '',
           endingOutcomeType: 'mixed',
@@ -344,10 +371,15 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
           id: newId,
           chapterLabel: `Scene ${count}`,
           setting: 'open_office',
+          backdropFit: 'cover',
+          backdropScale: 100,
+          backdropPosX: 50,
+          backdropPosY: 50,
           stageNpcIds: scenario.npcs[0] ? [scenario.npcs[0].id] : [],
           includePlayerOnStage: true,
           dialogue: [
             {
+              id: makeBeatId(),
               speakerId: scenario.npcs[0]?.id || 'narrator',
               expression: 'neutral',
               text: '',
@@ -397,7 +429,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
     });
   };
 
-  // Drag & Drop Reorder (preserves explicit startNodeId unless invalid)
+  // Drag & Drop Reorder for Scenes
   const handleDropOnNode = (targetId: string) => {
     if (!scenario || !draggedNodeId || draggedNodeId === targetId) {
       setDraggedNodeId(null);
@@ -422,13 +454,17 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
     setDragOverNodeId(null);
   };
 
+  // --- Conversation Lines (including Drag-and-Drop Reorder) ---
   const handleAddDialogueBeat = (nodeId: string) => {
     if (!scenario) return;
     const node = scenario.nodes[nodeId];
     if (!node) return;
     const defaultSpeaker = node.stageNpcIds[0] || scenario.npcs[0]?.id || 'narrator';
     updateNode(nodeId, {
-      dialogue: [...node.dialogue, { speakerId: defaultSpeaker, expression: 'neutral', text: '' }],
+      dialogue: [
+        ...node.dialogue,
+        { id: makeBeatId(), speakerId: defaultSpeaker, expression: 'neutral', text: '' },
+      ],
     });
   };
 
@@ -454,6 +490,29 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
     });
   };
 
+  const handleReorderDialogueBeat = (nodeId: string, fromIdx: number, toIdx: number) => {
+    if (!scenario || fromIdx === toIdx) return;
+    const node = scenario.nodes[nodeId];
+    if (!node || fromIdx < 0 || toIdx < 0 || fromIdx >= node.dialogue.length || toIdx >= node.dialogue.length) {
+      return;
+    }
+    const nextDialogue = [...node.dialogue];
+    const [moved] = nextDialogue.splice(fromIdx, 1);
+    nextDialogue.splice(toIdx, 0, moved);
+    updateNode(nodeId, { dialogue: nextDialogue });
+  };
+
+  const handleDropOnBeat = (nodeId: string, targetIdx: number) => {
+    if (!draggedBeat || draggedBeat.nodeId !== nodeId || draggedBeat.index === targetIdx) {
+      setDraggedBeat(null);
+      setDragOverBeat(null);
+      return;
+    }
+    handleReorderDialogueBeat(nodeId, draggedBeat.index, targetIdx);
+    setDraggedBeat(null);
+    setDragOverBeat(null);
+  };
+
   const handleAddChoice = (nodeId: string) => {
     if (!scenario) return;
     const node = scenario.nodes[nodeId];
@@ -475,7 +534,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
       approachLabel: '',
       isCorrect: existingChoices.length === 0,
       feedback: '',
-      relationshipImpacts: [],
+      characterReactions: {},
       nextNodeId: defaultTarget,
     };
     updateNode(nodeId, { choices: [...existingChoices, newChoice] });
@@ -519,9 +578,13 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
           id: newId,
           chapterLabel: `Ending ${count}`,
           setting: 'coffee_lounge',
+          backdropFit: 'cover',
+          backdropScale: 100,
+          backdropPosX: 50,
+          backdropPosY: 50,
           stageNpcIds: [...sourceNode.stageNpcIds],
           includePlayerOnStage: true,
-          dialogue: [{ speakerId: 'narrator', expression: 'neutral', text: '' }],
+          dialogue: [{ id: makeBeatId(), speakerId: 'narrator', expression: 'neutral', text: '' }],
           isEnding: true,
           endingTitle: '',
           endingOutcomeType: 'mixed',
@@ -531,10 +594,15 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
           id: newId,
           chapterLabel: `Scene ${count}`,
           setting: sourceNode.setting,
+          backdropFit: sourceNode.backdropFit || 'cover',
+          backdropScale: sourceNode.backdropScale ?? 100,
+          backdropPosX: sourceNode.backdropPosX ?? 50,
+          backdropPosY: sourceNode.backdropPosY ?? 50,
           stageNpcIds: [...sourceNode.stageNpcIds],
           includePlayerOnStage: true,
           dialogue: [
             {
+              id: makeBeatId(),
               speakerId: sourceNode.stageNpcIds[0] || 'narrator',
               expression: 'neutral',
               text: '',
@@ -595,7 +663,6 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
       name: `Character ${idx + 1}`,
       role: '',
       bio: '',
-      initialTrust: 50,
       avatar: {
         skinTone: SKIN_TONES[idx % SKIN_TONES.length].value,
         hairStyle: HAIR_STYLES[idx % HAIR_STYLES.length].value,
@@ -631,10 +698,12 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
         dialogue: node.dialogue.map((b) =>
           b.speakerId === npcId ? { ...b, speakerId: 'narrator' } : b
         ),
-        choices: node.choices?.map((c) => ({
-          ...c,
-          relationshipImpacts: c.relationshipImpacts.filter((ri) => ri.npcId !== npcId),
-        })),
+        choices: node.choices?.map((c) => {
+          if (!c.characterReactions) return c;
+          const nextReactions = { ...c.characterReactions };
+          delete nextReactions[npcId];
+          return { ...c, characterReactions: nextReactions };
+        }),
       };
     });
     commitScenario({ ...scenario, npcs: nextNpcs, nodes: nextNodes });
@@ -643,7 +712,6 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
     }
   };
 
-  // Swap any co-character into the Player role!
   const handleChooseNpcAsPlayer = (npcId: string) => {
     if (!scenario) return;
     const targetNpc = scenario.npcs.find((n) => n.id === npcId);
@@ -657,7 +725,6 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
       name: oldPlayer.name,
       role: oldPlayer.role,
       bio: '',
-      initialTrust: 50,
       avatar: {
         skinTone: oldPlayer.skinTone,
         hairStyle: oldPlayer.hairStyle,
@@ -688,12 +755,16 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
           if (b.speakerId === 'player') return { ...b, speakerId: demotedNpcId };
           return b;
         }),
-        choices: node.choices?.map((c) => ({
-          ...c,
-          relationshipImpacts: c.relationshipImpacts.map((ri) =>
-            ri.npcId === npcId ? { ...ri, npcId: demotedNpcId } : ri
-          ),
-        })),
+        choices: node.choices?.map((c) => {
+          if (!c.characterReactions) return c;
+          const nextReactions: Record<string, Expression> = {};
+          Object.entries(c.characterReactions).forEach(([cid, expr]) => {
+            if (cid === npcId) nextReactions.player = expr;
+            else if (cid === 'player') nextReactions[demotedNpcId] = expr;
+            else nextReactions[cid] = expr;
+          });
+          return { ...c, characterReactions: nextReactions };
+        }),
       };
     });
 
@@ -789,13 +860,15 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
   if (!scenario) {
     return (
       <div className="max-w-3xl mx-auto px-6 py-10">
-        <div className="mb-8 pb-6 border-b border-slate-200">
-          <p className="text-xs font-medium text-blue-600 mb-1">Story Studio</p>
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-900">
+        <div className="mb-8 pb-6 border-b border-purple-200/80">
+          <p className="text-xs font-extrabold uppercase tracking-wider text-[#46178F] mb-1">
+            Story Studio
+          </p>
+          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 font-display">
             Create a Branching Scenario
           </h1>
-          <p className="text-sm text-slate-600 mt-1.5">
-            Enter your scenario topic, set timing and points per question, then generate the
+          <p className="text-sm text-slate-600 mt-1.5 font-medium">
+            Enter your scenario topic, set timing and points per question, then generate your
             story workspace.
           </p>
         </div>
@@ -803,45 +876,44 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
         <form
           onSubmit={handleCreateStory}
           noValidate
-          className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-6"
+          className="bg-white border-2 border-purple-100 rounded-3xl p-6 sm:p-8 space-y-6 shadow-sm"
         >
           {/* Single Topic Input + User-Managed Saved Topics */}
           <div>
             <label
               htmlFor="pd-topic"
-              className="block text-sm font-semibold text-slate-900 mb-2"
+              className="block text-sm font-bold text-slate-900 mb-2"
             >
               Scenario Topic
             </label>
             <input
               id="pd-topic"
               type="text"
+              dir="auto"
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+              className="w-full px-4 py-3 text-sm font-semibold text-slate-900 bg-[#F7F5FF] border-2 border-purple-200/80 rounded-xl focus:outline-none focus:bg-white focus:border-[#46178F]"
             />
 
             {savedTopics.length > 0 && (
               <div className="mt-3 space-y-1.5">
-                <div className="text-xs font-medium text-slate-500">
-                  Your Previous Topics
-                </div>
+                <div className="text-xs font-bold text-slate-500">Your Previous Topics</div>
                 <div className="flex flex-wrap gap-2">
                   {savedTopics.map((item) => {
                     const selected = topic === item;
                     return (
                       <div
                         key={item}
-                        className={`inline-flex items-center rounded-md border text-xs font-medium transition-colors ${
+                        className={`inline-flex items-center rounded-xl border-2 text-xs font-bold transition-colors ${
                           selected
-                            ? 'bg-blue-50 text-blue-700 border-blue-200'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            ? 'bg-purple-100 text-[#46178F] border-[#46178F]'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-purple-50'
                         }`}
                       >
                         <button
                           type="button"
                           onClick={() => setTopic(item)}
-                          className="px-2.5 py-1.5 text-left"
+                          className="px-3 py-1.5 text-left"
                         >
                           {item}
                         </button>
@@ -849,7 +921,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                           type="button"
                           onClick={() => onDeleteTopic(item)}
                           aria-label={`Delete saved topic ${item}`}
-                          className="pr-2 pl-1 py-1.5 text-slate-400 hover:text-rose-600 transition-colors"
+                          className="pr-2.5 pl-1 py-1.5 text-slate-400 hover:text-rose-600 transition-colors"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -862,21 +934,21 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
           </div>
 
           {/* Timing Mode */}
-          <div className="pt-4 border-t border-slate-100 space-y-3">
+          <div className="pt-4 border-t border-purple-100 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-slate-900">Decision Timing</span>
-              <span className="text-xs text-slate-500">
+              <span className="text-sm font-bold text-slate-900">Decision Timing</span>
+              <span className="text-xs font-bold text-[#46178F]">
                 {timed ? `${secondsPerDecision}s countdown` : 'Self-paced'}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg">
+            <div className="grid grid-cols-2 gap-2 p-1.5 bg-[#F7F5FF] rounded-2xl border border-purple-100">
               <button
                 type="button"
                 onClick={() => setTimed(false)}
-                className={`py-2 px-3 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`py-2.5 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap ${
                   !timed
-                    ? 'bg-white text-slate-900 shadow-sm'
+                    ? 'bg-[#46178F] text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -885,9 +957,9 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
               <button
                 type="button"
                 onClick={() => setTimed(true)}
-                className={`py-2 px-3 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`py-2.5 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap ${
                   timed
-                    ? 'bg-white text-slate-900 shadow-sm'
+                    ? 'bg-[#46178F] text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -898,21 +970,21 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
             {timed && (
               <div>
                 <div className="flex items-center justify-between text-xs text-slate-600 mb-1.5">
-                  <span>Seconds per decision</span>
-                  <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                  <span className="font-semibold">Seconds per decision</span>
+                  <span className="font-mono font-bold text-[#46178F] tabular-nums">
                     {secondsPerDecision}s
                   </span>
                 </div>
-                <div className="grid grid-cols-5 gap-1.5">
+                <div className="grid grid-cols-5 gap-2">
                   {[15, 20, 25, 30, 45].map((sec) => (
                     <button
                       key={sec}
                       type="button"
                       onClick={() => setSecondsPerDecision(sec)}
-                      className={`py-1.5 text-xs font-mono font-medium rounded-md border transition-colors ${
+                      className={`py-2 text-xs font-mono font-bold rounded-xl border-2 transition-colors ${
                         secondsPerDecision === sec
-                          ? 'bg-blue-600 text-white border-blue-600'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          ? 'bg-[#1368CE] text-white border-[#0b4287]'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-purple-300'
                       }`}
                     >
                       {sec}s
@@ -924,15 +996,15 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
           </div>
 
           {/* Points per Question */}
-          <div className="pt-4 border-t border-slate-100 space-y-2">
+          <div className="pt-4 border-t border-purple-100 space-y-2">
             <div className="flex items-center justify-between">
               <label
                 htmlFor="pd-points"
-                className="text-sm font-semibold text-slate-900"
+                className="text-sm font-bold text-slate-900"
               >
                 Points per Question
               </label>
-              <span className="text-xs text-slate-500">Editable anytime</span>
+              <span className="text-xs font-semibold text-slate-500">Editable anytime</span>
             </div>
             <input
               id="pd-points"
@@ -940,12 +1012,12 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
               inputMode="numeric"
               value={pointsInput}
               onChange={(e) => setPointsInput(e.target.value.replace(/[^0-9]/g, ''))}
-              className="w-40 px-3.5 py-2 text-sm font-mono font-medium text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+              className="w-40 px-4 py-2.5 text-sm font-mono font-bold text-slate-900 bg-[#F7F5FF] border-2 border-purple-200/80 rounded-xl focus:outline-none focus:bg-white focus:border-[#46178F]"
             />
           </div>
 
           {setupError && (
-            <div className="flex items-start gap-2.5 p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
+            <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-50 border-2 border-rose-200 text-xs font-semibold text-rose-800">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               <span>{setupError}</span>
             </div>
@@ -953,7 +1025,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
 
           <button
             type="submit"
-            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-extrabold text-white bg-[#46178F] hover:bg-[#5c23b5] border-b-4 border-[#2b0b5e] rounded-2xl transition-all active:translate-y-0.5 shadow-sm"
           >
             Generate Story
             <ArrowRight className="w-4 h-4" />
@@ -1000,18 +1072,19 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
         className="hidden"
       />
 
-      {/* Unified Scenario Settings Header (no duplicate Save button) */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      {/* Unified Scenario Settings Header */}
+      <div className="bg-white border-2 border-purple-100 rounded-3xl p-5 sm:p-6 space-y-4 shadow-sm">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="flex-1">
-            <label className="block text-xs font-medium text-slate-500 mb-1">
+            <label className="block text-xs font-extrabold uppercase tracking-wide text-[#46178F] mb-1">
               Scenario Topic
             </label>
             <input
               type="text"
+              dir="auto"
               value={scenario.topic}
               onChange={(e) => commitScenario({ ...scenario, topic: e.target.value })}
-              className="w-full px-3.5 py-2 text-base font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-blue-600"
+              className="w-full px-4 py-2.5 text-base font-bold text-slate-900 bg-[#F7F5FF] border-2 border-purple-200/70 rounded-xl focus:outline-none focus:bg-white focus:border-[#46178F]"
             />
           </div>
 
@@ -1019,30 +1092,30 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
             <button
               type="button"
               onClick={() => onHostQrSession(scenario)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-extrabold text-[#46178F] bg-purple-50 border-2 border-purple-200 rounded-xl hover:bg-purple-100 transition-colors whitespace-nowrap"
             >
-              <QrCode className="w-3.5 h-3.5" />
-              Share QR / Host
+              <QrCode className="w-4 h-4" />
+              Share Live QR
             </button>
             <button
               type="button"
               onClick={() => onPlayScenario(scenario)}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-extrabold text-white bg-[#26890C] hover:bg-[#1f7209] border-b-4 border-[#155205] rounded-xl transition-all active:translate-y-0.5 whitespace-nowrap"
             >
-              <Play className="w-3.5 h-3.5" />
+              <Play className="w-3.5 h-3.5 fill-white" />
               Play Fullscreen
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-100">
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-purple-100">
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-slate-400" />
+              <Clock className="w-4 h-4 text-[#46178F]" />
               <button
                 type="button"
                 onClick={() => commitScenario({ ...scenario, timed: !scenario.timed })}
-                className="px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700"
+                className="px-3 py-1.5 text-xs font-bold rounded-xl border-2 border-purple-200 bg-purple-50 hover:bg-purple-100 text-[#46178F]"
               >
                 {scenario.timed ? 'Timed' : 'Untimed'}
               </button>
@@ -1055,7 +1128,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                       secondsPerDecision: Number(e.target.value),
                     })
                   }
-                  className="px-2 py-1 text-xs font-mono text-slate-900 bg-white border border-slate-200 rounded-md"
+                  className="px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900 bg-white border-2 border-slate-200 rounded-xl"
                 >
                   {[10, 15, 20, 25, 30, 45, 60].map((s) => (
                     <option key={s} value={s}>
@@ -1066,12 +1139,12 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
               )}
             </div>
 
-            <div className="h-4 w-px bg-slate-200" />
+            <div className="h-4 w-px bg-purple-200" />
 
             <div className="flex items-center gap-2">
               <label
                 htmlFor="edit-default-points"
-                className="text-xs font-medium text-slate-600"
+                className="text-xs font-bold text-slate-700"
               >
                 Points / Question:
               </label>
@@ -1087,7 +1160,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                     pointsPerCorrect: cleaned === '' ? 0 : Number(cleaned),
                   });
                 }}
-                className="w-24 px-2.5 py-1 text-xs font-mono font-semibold text-slate-900 bg-white border border-slate-200 rounded-md"
+                className="w-24 px-3 py-1.5 text-xs font-mono font-bold text-slate-900 bg-[#F7F5FF] border-2 border-purple-200/70 rounded-xl focus:outline-none focus:border-[#46178F]"
               />
             </div>
           </div>
@@ -1098,13 +1171,13 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
               value={aiContext}
               onChange={(e) => setAiContext(e.target.value)}
               aria-label="Context for AI draft"
-              className="hidden sm:block w-48 px-2.5 py-1.5 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:bg-white focus:border-blue-600"
+              className="hidden sm:block w-48 px-3 py-1.5 text-xs font-semibold text-slate-900 bg-[#F7F5FF] border-2 border-purple-200/70 rounded-xl focus:outline-none focus:bg-white focus:border-[#46178F]"
             />
             <button
               type="button"
               disabled={isDraftingAi}
               onClick={handleDraftWithAi}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-[#46178F] bg-purple-100 hover:bg-purple-200 rounded-xl transition-colors disabled:opacity-50 whitespace-nowrap"
             >
               {isDraftingAi ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1117,7 +1190,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
         </div>
 
         {aiError && (
-          <div className="flex items-start gap-2 p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
+          <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-50 border-2 border-rose-200 text-xs font-semibold text-rose-800">
             <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
             <span>{aiError}</span>
           </div>
@@ -1125,14 +1198,14 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
       </div>
 
       {/* Builder Tabs */}
-      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 rounded-lg w-fit">
+      <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-purple-100/80 rounded-2xl w-fit border border-purple-200/70">
         <button
           type="button"
           onClick={() => setEditorTab('scenes')}
-          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition-all whitespace-nowrap ${
             editorTab === 'scenes'
-              ? 'bg-white text-slate-900 shadow-sm'
-              : 'text-slate-600 hover:text-slate-900'
+              ? 'bg-[#46178F] text-white shadow-sm'
+              : 'text-slate-700 hover:text-[#46178F]'
           }`}
         >
           <GitBranch className="w-3.5 h-3.5" />
@@ -1141,10 +1214,10 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
         <button
           type="button"
           onClick={() => setEditorTab('characters')}
-          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition-all whitespace-nowrap ${
             editorTab === 'characters'
-              ? 'bg-white text-slate-900 shadow-sm'
-              : 'text-slate-600 hover:text-slate-900'
+              ? 'bg-[#46178F] text-white shadow-sm'
+              : 'text-slate-700 hover:text-[#46178F]'
           }`}
         >
           <Users className="w-3.5 h-3.5" />
@@ -1153,10 +1226,10 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
         <button
           type="button"
           onClick={() => setEditorTab('certificate')}
-          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+          className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition-all whitespace-nowrap ${
             editorTab === 'certificate'
-              ? 'bg-white text-slate-900 shadow-sm'
-              : 'text-slate-600 hover:text-slate-900'
+              ? 'bg-[#46178F] text-white shadow-sm'
+              : 'text-slate-700 hover:text-[#46178F]'
           }`}
         >
           <Award className="w-3.5 h-3.5" />
@@ -1168,20 +1241,20 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
       {/* TAB 1: COLLAPSIBLE & DRAGGABLE STORY SCENES + BRANCHING MAP           */}
       {/* ===================================================================== */}
       {editorTab === 'scenes' && (
-        <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
+        <div className="bg-white border-2 border-purple-100 rounded-3xl p-5 sm:p-6 space-y-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-purple-100">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">Story Scenes</h2>
-              <p className="text-xs text-slate-500">
-                Drag scenes by their handle to reorder. Expand any scene to set background,
-                characters, dialogue, and branching decisions.
+              <h2 className="text-lg font-bold text-slate-900 font-display">Story Scenes</h2>
+              <p className="text-xs font-medium text-slate-500">
+                Drag scenes or conversation lines by their handle to reorder. Expand any scene to
+                customize background size, cast, dialogue, and decisions.
               </p>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => handleAddScene(false)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold text-white bg-[#46178F] hover:bg-[#5c23b5] border-b-2 border-[#2b0b5e] rounded-xl"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add Scene
@@ -1189,7 +1262,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
               <button
                 type="button"
                 onClick={() => handleAddScene(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-700 bg-purple-50 border border-purple-200 rounded-xl hover:bg-purple-100"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add Ending
@@ -1198,9 +1271,9 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
           </div>
 
           {/* Live Branching Overview Map */}
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
-            <div className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
-              <GitBranch className="w-3.5 h-3.5 text-blue-600" />
+          <div className="p-4 rounded-2xl bg-[#F7F5FF] border border-purple-200/70 space-y-2">
+            <div className="text-xs font-extrabold text-[#46178F] flex items-center gap-1.5">
+              <GitBranch className="w-3.5 h-3.5" />
               Branching Flow Overview
             </div>
             <div className="flex flex-wrap gap-2">
@@ -1217,9 +1290,9 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                     onClick={() =>
                       setExpandedNodeIds((prev) => ({ ...prev, [id]: true }))
                     }
-                    className="text-left px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-blue-400 text-xs transition-colors"
+                    className="text-left px-3 py-1.5 rounded-xl bg-white border border-purple-200 hover:border-[#46178F] text-xs transition-colors shadow-xs"
                   >
-                    <span className="font-semibold text-slate-900">
+                    <span className="font-bold text-slate-900">
                       {id === scenario.startNodeId ? 'Start: ' : ''}
                       {n.chapterLabel || 'Scene'}
                     </span>
@@ -1232,7 +1305,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                       </span>
                     )}
                     {n.isEnding && (
-                      <span className="text-emerald-700 ml-1.5">· Ending</span>
+                      <span className="text-[#26890C] font-bold ml-1.5">· Ending</span>
                     )}
                   </button>
                 );
@@ -1248,12 +1321,20 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
               const isStart = nodeId === scenario.startNodeId;
               const isDragTarget = dragOverNodeId === nodeId && draggedNodeId !== nodeId;
 
+              const nodeBackdrop = BACKDROPS[node.setting] || BACKDROPS.boardroom;
+              const previewBgUrl = node.customBackdropUrl || nodeBackdrop.imageUrl;
+              const bgFit = node.backdropFit === 'contain' ? 'contain' : 'cover';
+              const bgScale = node.backdropScale ?? 100;
+              const bgPosX = node.backdropPosX ?? 50;
+              const bgPosY = node.backdropPosY ?? 50;
+
               return (
                 <div
                   key={nodeId}
                   onDragOver={(e) => {
+                    if (!draggedNodeId) return;
                     e.preventDefault();
-                    if (draggedNodeId && draggedNodeId !== nodeId) {
+                    if (draggedNodeId !== nodeId) {
                       setDragOverNodeId(nodeId);
                     }
                   }}
@@ -1261,13 +1342,14 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                     if (dragOverNodeId === nodeId) setDragOverNodeId(null);
                   }}
                   onDrop={(e) => {
+                    if (!draggedNodeId) return;
                     e.preventDefault();
                     handleDropOnNode(nodeId);
                   }}
-                  className={`rounded-xl border transition-colors ${
+                  className={`rounded-2xl border-2 transition-colors ${
                     isDragTarget
-                      ? 'border-blue-600 ring-2 ring-blue-600/20 bg-blue-50/30'
-                      : 'border-slate-200 bg-slate-50/50'
+                      ? 'border-[#46178F] ring-2 ring-[#46178F]/20 bg-purple-50/40'
+                      : 'border-purple-100 bg-[#F7F5FF]/70'
                   }`}
                 >
                   {/* Collapsible Scene Header + Drag Handle */}
@@ -1284,7 +1366,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                           setDragOverNodeId(null);
                         }}
                         title="Drag to reorder scene"
-                        className="cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-700 p-1 -ml-1 shrink-0"
+                        className="cursor-grab active:cursor-grabbing text-purple-400 hover:text-[#46178F] p-1 -ml-1 shrink-0"
                       >
                         <GripVertical className="w-4 h-4" />
                       </span>
@@ -1295,24 +1377,24 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                         className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
                       >
                         {isExpanded ? (
-                          <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                          <ChevronDown className="w-4 h-4 text-[#46178F] shrink-0" />
                         ) : (
                           <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
                         )}
-                        <span className="font-mono text-xs text-slate-400 shrink-0">
+                        <span className="font-mono text-xs font-bold text-[#46178F] shrink-0">
                           {String(orderIdx + 1).padStart(2, '0')}.
                         </span>
-                        <span className="text-sm font-semibold text-slate-900 truncate">
+                        <span className="text-sm font-bold text-slate-900 truncate">
                           {node.chapterLabel || 'Untitled Scene'}
                         </span>
-                        <span className="text-xs text-slate-500 shrink-0">
+                        <span className="text-xs font-semibold text-slate-500 shrink-0">
                           · {isStart ? 'Opening Scene' : node.isEnding ? 'Ending' : 'Scene'}
                         </span>
                       </button>
                     </div>
 
                     <div className="flex items-center gap-3 shrink-0">
-                      <span className="hidden sm:inline text-xs text-slate-500">
+                      <span className="hidden sm:inline text-xs font-semibold text-slate-500">
                         {node.dialogue.length} line(s)
                         {!node.isEnding && ` · ${node.choices?.length || 0} decision(s)`}
                       </span>
@@ -1321,7 +1403,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                           type="button"
                           onClick={() => handleDeleteNode(nodeId)}
                           aria-label={`Delete ${node.chapterLabel}`}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 rounded-md hover:bg-rose-50"
+                          className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -1331,26 +1413,27 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
 
                   {/* Expanded Scene Content */}
                   {isExpanded && (
-                    <div className="px-5 pb-6 pt-4 bg-white border-t border-slate-200 rounded-b-xl space-y-6">
+                    <div className="px-5 pb-6 pt-4 bg-white border-t-2 border-purple-100 rounded-b-2xl space-y-6">
                       {/* Scene Title, Points & Controls */}
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
                         <div className="sm:col-span-5">
-                          <label className="block text-xs font-semibold text-slate-900 mb-1.5">
+                          <label className="block text-xs font-bold text-slate-900 mb-1.5">
                             Scene Title
                           </label>
                           <input
                             type="text"
+                            dir="auto"
                             value={node.chapterLabel}
                             onChange={(e) =>
                               updateNode(nodeId, { chapterLabel: e.target.value })
                             }
-                            className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                            className="w-full px-3 py-2 text-sm font-semibold text-slate-900 bg-[#F7F5FF] border-2 border-purple-100 rounded-xl focus:outline-none focus:bg-white focus:border-[#46178F]"
                           />
                         </div>
 
                         {!node.isEnding && (
                           <div className="sm:col-span-3">
-                            <label className="block text-xs font-semibold text-slate-900 mb-1.5">
+                            <label className="block text-xs font-bold text-slate-900 mb-1.5">
                               Points for Question
                             </label>
                             <input
@@ -1363,7 +1446,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                                   pointsOverride: cleaned === '' ? 0 : Number(cleaned),
                                 });
                               }}
-                              className="w-full px-3 py-2 text-sm font-mono text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                              className="w-full px-3 py-2 text-sm font-mono font-bold text-slate-900 bg-[#F7F5FF] border-2 border-purple-100 rounded-xl focus:outline-none focus:bg-white focus:border-[#46178F]"
                             />
                           </div>
                         )}
@@ -1379,7 +1462,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                               onClick={() =>
                                 commitScenario({ ...scenario, startNodeId: nodeId })
                               }
-                              className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg whitespace-nowrap"
+                              className="inline-flex items-center gap-1 px-3 py-2 text-xs font-bold text-[#46178F] bg-purple-50 hover:bg-purple-100 rounded-xl whitespace-nowrap"
                             >
                               <Flag className="w-3.5 h-3.5" />
                               Set as Start Scene
@@ -1389,7 +1472,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                             <button
                               type="button"
                               onClick={() => handleToggleNodeEnding(nodeId)}
-                              className="px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap"
+                              className="px-3 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl whitespace-nowrap"
                             >
                               {node.isEnding ? 'Make Scene' : 'Make Ending'}
                             </button>
@@ -1397,15 +1480,13 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                         </div>
                       </div>
 
-                      {/* Choose Background */}
-                      <div className="pt-4 border-t border-slate-100 space-y-3">
+                      {/* Choose & Resize Background */}
+                      <div className="pt-4 border-t border-purple-100 space-y-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
-                              <ImageIcon className="w-4 h-4 text-slate-500" />
-                              Background
-                            </h3>
-                          </div>
+                          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                            <ImageIcon className="w-4 h-4 text-[#46178F]" />
+                            Background & Size
+                          </h3>
 
                           <div className="flex items-center gap-2">
                             {node.customBackdropUrl && (
@@ -1414,7 +1495,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                                 onClick={() =>
                                   updateNode(nodeId, { customBackdropUrl: undefined })
                                 }
-                                className="text-xs text-rose-600 hover:underline"
+                                className="text-xs font-bold text-rose-600 hover:underline"
                               >
                                 Clear Upload
                               </button>
@@ -1425,7 +1506,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                                 backdropTargetNodeRef.current = nodeId;
                                 backdropInputRef.current?.click();
                               }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 bg-white border-2 border-slate-200 rounded-xl hover:bg-purple-50 hover:border-purple-300"
                             >
                               <Upload className="w-3.5 h-3.5" />
                               Upload Background
@@ -1436,8 +1517,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                           {(Object.keys(BACKDROPS) as BackdropKey[]).map((key) => {
                             const bg = BACKDROPS[key];
-                            const selected =
-                              !node.customBackdropUrl && node.setting === key;
+                            const selected = !node.customBackdropUrl && node.setting === key;
                             return (
                               <button
                                 key={key}
@@ -1448,10 +1528,10 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                                     customBackdropUrl: undefined,
                                   })
                                 }
-                                className={`rounded-lg overflow-hidden border text-left transition-all ${
+                                className={`rounded-xl overflow-hidden border-2 text-left transition-all ${
                                   selected
-                                    ? 'border-blue-600 ring-2 ring-blue-600/20'
-                                    : 'border-slate-200 hover:border-slate-300'
+                                    ? 'border-[#46178F] ring-2 ring-[#46178F]/20'
+                                    : 'border-slate-200 hover:border-purple-300'
                                 }`}
                               >
                                 <div className="h-14 w-full bg-slate-900 overflow-hidden">
@@ -1462,23 +1542,145 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                                     className="w-full h-full object-cover"
                                   />
                                 </div>
-                                <div className="px-2 py-1 text-[11px] font-medium text-slate-700 truncate bg-white">
+                                <div className="px-2 py-1 text-[11px] font-bold text-slate-700 truncate bg-white">
                                   {bg.label}
                                 </div>
                               </button>
                             );
                           })}
                         </div>
+
+                        {/* Background Resize / Fit Controls + Live Stage Preview */}
+                        <div className="p-4 rounded-2xl bg-[#F7F5FF] border border-purple-200/70 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                          <div className="md:col-span-5">
+                            <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-slate-950 border-2 border-purple-200">
+                              <img
+                                src={previewBgUrl}
+                                alt="Background size preview"
+                                referrerPolicy="no-referrer"
+                                style={{
+                                  objectFit: bgFit,
+                                  objectPosition: `${bgPosX}% ${bgPosY}%`,
+                                  transform: `scale(${bgScale / 100})`,
+                                  transformOrigin: `${bgPosX}% ${bgPosY}%`,
+                                }}
+                                className="w-full h-full transition-all"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="md:col-span-7 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                <Maximize2 className="w-3.5 h-3.5 text-[#46178F]" />
+                                Background Sizing & Position
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateNode(nodeId, {
+                                    backdropFit: 'cover',
+                                    backdropScale: 100,
+                                    backdropPosX: 50,
+                                    backdropPosY: 50,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#46178F] hover:underline"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                Reset Size
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-1.5 p-1 bg-white rounded-xl border border-purple-200">
+                              <button
+                                type="button"
+                                onClick={() => updateNode(nodeId, { backdropFit: 'cover' })}
+                                className={`py-1.5 text-xs font-bold rounded-lg transition-colors ${
+                                  bgFit === 'cover'
+                                    ? 'bg-[#46178F] text-white'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                Fill Screen (Cover)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateNode(nodeId, { backdropFit: 'contain' })}
+                                className={`py-1.5 text-xs font-bold rounded-lg transition-colors ${
+                                  bgFit === 'contain'
+                                    ? 'bg-[#46178F] text-white'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                Fit Whole (Contain)
+                              </button>
+                            </div>
+
+                            <div>
+                              <div className="flex justify-between text-[11px] font-bold text-slate-700 mb-1">
+                                <span>Size / Zoom</span>
+                                <span className="font-mono text-[#46178F]">{bgScale}%</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={50}
+                                max={200}
+                                step={5}
+                                value={bgScale}
+                                onChange={(e) =>
+                                  updateNode(nodeId, { backdropScale: Number(e.target.value) })
+                                }
+                                className="w-full accent-[#46178F]"
+                              />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                              <div>
+                                <div className="flex justify-between text-[11px] font-semibold text-slate-600 mb-1">
+                                  <span>Horizontal</span>
+                                  <span className="font-mono">{bgPosX}%</span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  value={bgPosX}
+                                  onChange={(e) =>
+                                    updateNode(nodeId, { backdropPosX: Number(e.target.value) })
+                                  }
+                                  className="w-full accent-[#46178F]"
+                                />
+                              </div>
+                              <div>
+                                <div className="flex justify-between text-[11px] font-semibold text-slate-600 mb-1">
+                                  <span>Vertical</span>
+                                  <span className="font-mono">{bgPosY}%</span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  value={bgPosY}
+                                  onChange={(e) =>
+                                    updateNode(nodeId, { backdropPosY: Number(e.target.value) })
+                                  }
+                                  className="w-full accent-[#46178F]"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        </div>
                       </div>
 
-                      {/* Choose Characters on Stage (No inline edit character links!) */}
-                      <div className="pt-4 border-t border-slate-100 space-y-3">
+                      {/* Choose Characters on Stage */}
+                      <div className="pt-4 border-t border-purple-100 space-y-3">
                         <div>
-                          <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
-                            <Users className="w-4 h-4 text-slate-500" />
+                          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                            <Users className="w-4 h-4 text-[#46178F]" />
                             Characters on Stage
                           </h3>
-                          <p className="text-xs text-slate-500">
+                          <p className="text-xs font-medium text-slate-500">
                             Toggle who appears in this scene.
                           </p>
                         </div>
@@ -1491,13 +1693,13 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                                 includePlayerOnStage: node.includePlayerOnStage === false,
                               })
                             }
-                            className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-xs transition-colors ${
+                            className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border-2 text-xs transition-colors ${
                               node.includePlayerOnStage !== false
-                                ? 'bg-slate-900 border-slate-900 text-white font-semibold'
-                                : 'bg-white border-slate-200 text-slate-600'
+                                ? 'bg-[#46178F] border-[#46178F] text-white font-bold'
+                                : 'bg-white border-slate-200 text-slate-600 font-semibold'
                             }`}
                           >
-                            <div className="w-6 h-7 rounded bg-white/10 overflow-hidden flex items-end justify-center shrink-0">
+                            <div className="w-6 h-7 rounded bg-white/15 overflow-hidden flex items-end justify-center shrink-0">
                               <CharacterAvatar
                                 appearance={scenarioPlayer}
                                 className="w-6 h-7"
@@ -1518,10 +1720,10 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                                     : [...node.stageNpcIds, npc.id].slice(0, 2);
                                   updateNode(nodeId, { stageNpcIds: next });
                                 }}
-                                className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-xs transition-colors ${
+                                className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border-2 text-xs transition-colors ${
                                   checked
-                                    ? 'bg-blue-50 border-blue-600 text-blue-900 font-semibold'
-                                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                                    ? 'bg-purple-50 border-[#46178F] text-[#46178F] font-bold'
+                                    : 'bg-white border-slate-200 text-slate-700 font-semibold hover:bg-purple-50/40'
                                 }`}
                               >
                                 <div className="w-6 h-7 rounded bg-slate-100 overflow-hidden flex items-end justify-center shrink-0">
@@ -1537,19 +1739,22 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                         </div>
                       </div>
 
-                      {/* Conversations */}
-                      <div className="pt-4 border-t border-slate-100 space-y-3">
+                      {/* Conversations (with Draggable Lines) */}
+                      <div className="pt-4 border-t border-purple-100 space-y-3">
                         <div className="flex items-center justify-between">
                           <div>
-                            <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
-                              <MessageSquare className="w-4 h-4 text-slate-500" />
+                            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                              <MessageSquare className="w-4 h-4 text-[#46178F]" />
                               Conversations
                             </h3>
+                            <p className="text-[11px] font-medium text-slate-500">
+                              Drag lines by their grip handle to change the speaking order.
+                            </p>
                           </div>
                           <button
                             type="button"
                             onClick={() => handleAddDialogueBeat(nodeId)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#46178F] bg-purple-50 border-2 border-purple-200 rounded-xl hover:bg-purple-100"
                           >
                             <Plus className="w-3.5 h-3.5" />
                             Add Line
@@ -1557,97 +1762,170 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                         </div>
 
                         <div className="space-y-2.5">
-                          {node.dialogue.map((beat, idx) => (
-                            <div
-                              key={idx}
-                              className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2"
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-xs font-mono text-slate-400">
-                                    #{idx + 1}
-                                  </span>
-                                  <select
-                                    value={beat.speakerId}
-                                    onChange={(e) =>
-                                      handleUpdateDialogueBeat(nodeId, idx, {
-                                        speakerId: e.target.value,
-                                      })
-                                    }
-                                    className="px-2.5 py-1.5 text-xs font-medium text-slate-900 bg-white border border-slate-200 rounded-md"
-                                  >
-                                    <option value="narrator">Narrator</option>
-                                    <option value="player">
-                                      Player ({scenarioPlayer.name})
-                                    </option>
-                                    {scenario.npcs.map((npc) => (
-                                      <option key={npc.id} value={npc.id}>
-                                        {npc.name}
-                                      </option>
-                                    ))}
-                                  </select>
+                          {node.dialogue.map((beat, idx) => {
+                            const isBeatDragTarget =
+                              dragOverBeat?.nodeId === nodeId &&
+                              dragOverBeat.index === idx &&
+                              draggedBeat?.index !== idx;
 
-                                  {beat.speakerId !== 'narrator' && (
+                            return (
+                              <div
+                                key={beat.id || idx}
+                                onDragOver={(e) => {
+                                  if (!draggedBeat || draggedBeat.nodeId !== nodeId) return;
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setDragOverBeat({ nodeId, index: idx });
+                                }}
+                                onDragLeave={() => {
+                                  if (
+                                    dragOverBeat?.nodeId === nodeId &&
+                                    dragOverBeat.index === idx
+                                  ) {
+                                    setDragOverBeat(null);
+                                  }
+                                }}
+                                onDrop={(e) => {
+                                  if (!draggedBeat || draggedBeat.nodeId !== nodeId) return;
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  handleDropOnBeat(nodeId, idx);
+                                }}
+                                className={`p-3 rounded-xl border-2 space-y-2 transition-colors ${
+                                  isBeatDragTarget
+                                    ? 'border-[#46178F] ring-2 ring-[#46178F]/20 bg-purple-50'
+                                    : 'border-slate-200 bg-[#F7F5FF]/70'
+                                }`}
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span
+                                      draggable
+                                      onDragStart={(e) => {
+                                        e.stopPropagation();
+                                        setDraggedBeat({ nodeId, index: idx });
+                                        e.dataTransfer.effectAllowed = 'move';
+                                      }}
+                                      onDragEnd={() => {
+                                        setDraggedBeat(null);
+                                        setDragOverBeat(null);
+                                      }}
+                                      title="Drag line to reorder"
+                                      className="cursor-grab active:cursor-grabbing text-purple-400 hover:text-[#46178F] p-1 -ml-1 shrink-0"
+                                    >
+                                      <GripVertical className="w-4 h-4" />
+                                    </span>
+
+                                    <span className="text-xs font-mono font-bold text-[#46178F]">
+                                      #{idx + 1}
+                                    </span>
                                     <select
-                                      value={beat.expression}
+                                      value={beat.speakerId}
                                       onChange={(e) =>
                                         handleUpdateDialogueBeat(nodeId, idx, {
-                                          expression: e.target.value as Expression,
+                                          speakerId: e.target.value,
                                         })
                                       }
-                                      className="px-2.5 py-1.5 text-xs text-slate-700 bg-white border border-slate-200 rounded-md"
+                                      className="px-2.5 py-1.5 text-xs font-bold text-slate-900 bg-white border border-slate-200 rounded-lg"
                                     >
-                                      {EXPRESSION_UPLOAD_SLOTS.map((slot) => (
-                                        <option key={slot.key} value={slot.key}>
-                                          {slot.label}
+                                      <option value="narrator">Narrator</option>
+                                      <option value="player">
+                                        Player ({scenarioPlayer.name})
+                                      </option>
+                                      {scenario.npcs.map((npc) => (
+                                        <option key={npc.id} value={npc.id}>
+                                          {npc.name}
                                         </option>
                                       ))}
                                     </select>
-                                  )}
+
+                                    {beat.speakerId !== 'narrator' && (
+                                      <select
+                                        value={beat.expression}
+                                        onChange={(e) =>
+                                          handleUpdateDialogueBeat(nodeId, idx, {
+                                            expression: e.target.value as Expression,
+                                          })
+                                        }
+                                        className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg"
+                                      >
+                                        {EXPRESSION_UPLOAD_SLOTS.map((slot) => (
+                                          <option key={slot.key} value={slot.key}>
+                                            {slot.label}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    )}
+                                  </div>
+
+                                  <div className="flex items-center gap-1">
+                                    {node.dialogue.length > 1 && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          disabled={idx === 0}
+                                          onClick={() =>
+                                            handleReorderDialogueBeat(nodeId, idx, idx - 1)
+                                          }
+                                          title="Move line up"
+                                          className="p-1 text-slate-400 hover:text-[#46178F] disabled:opacity-30"
+                                        >
+                                          <ChevronUp className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={idx === node.dialogue.length - 1}
+                                          onClick={() =>
+                                            handleReorderDialogueBeat(nodeId, idx, idx + 1)
+                                          }
+                                          title="Move line down"
+                                          className="p-1 text-slate-400 hover:text-[#46178F] disabled:opacity-30"
+                                        >
+                                          <ChevronDown className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRemoveDialogueBeat(nodeId, idx)}
+                                          aria-label="Remove conversation line"
+                                          className="p-1 text-slate-400 hover:text-rose-600"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </>
+                                    )}
+                                  </div>
                                 </div>
 
-                                {node.dialogue.length > 1 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveDialogueBeat(nodeId, idx)}
-                                    aria-label="Remove conversation line"
-                                    className="p-1 text-slate-400 hover:text-rose-600"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
+                                <textarea
+                                  rows={2}
+                                  dir="auto"
+                                  value={beat.text}
+                                  onChange={(e) =>
+                                    handleUpdateDialogueBeat(nodeId, idx, {
+                                      text: e.target.value,
+                                    })
+                                  }
+                                  aria-label={`Dialogue line ${idx + 1}`}
+                                  className="w-full px-3 py-2 text-sm font-medium text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#46178F]"
+                                />
                               </div>
-
-                              <textarea
-                                rows={2}
-                                value={beat.text}
-                                onChange={(e) =>
-                                  handleUpdateDialogueBeat(nodeId, idx, {
-                                    text: e.target.value,
-                                  })
-                                }
-                                aria-label={`Dialogue line ${idx + 1}`}
-                                className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
-                              />
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
 
                       {/* Decisions OR Ending Details */}
                       {!node.isEnding ? (
-                        <div className="pt-4 border-t border-slate-100 space-y-3">
+                        <div className="pt-4 border-t border-purple-100 space-y-3">
                           <div className="flex items-center justify-between">
-                            <div>
-                              <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
-                                <GitBranch className="w-4 h-4 text-slate-500" />
-                                Decisions & Branching
-                              </h3>
-                            </div>
+                            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                              <GitBranch className="w-4 h-4 text-[#46178F]" />
+                              Decisions & Branching
+                            </h3>
                             <button
                               type="button"
                               onClick={() => handleAddChoice(nodeId)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-extrabold text-white bg-[#46178F] hover:bg-[#5c23b5] rounded-xl"
                             >
                               <Plus className="w-3.5 h-3.5" />
                               Add Decision
@@ -1655,12 +1933,14 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                           </div>
 
                           {!node.choices || node.choices.length === 0 ? (
-                            <div className="p-5 rounded-lg border border-dashed border-slate-300 bg-slate-50 text-center space-y-2">
-                              <p className="text-xs text-slate-600">No decisions added yet.</p>
+                            <div className="p-5 rounded-xl border-2 border-dashed border-purple-200 bg-[#F7F5FF] text-center space-y-2">
+                              <p className="text-xs font-semibold text-slate-600">
+                                No decisions added yet.
+                              </p>
                               <button
                                 type="button"
                                 onClick={() => handleAddChoice(nodeId)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-white border border-blue-200 rounded-lg hover:bg-blue-50"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#46178F] bg-white border border-purple-200 rounded-xl hover:bg-purple-50"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                                 Add Decision
@@ -1678,14 +1958,14 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                                 return (
                                   <div
                                     key={choice.id}
-                                    className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3"
+                                    className="p-4 rounded-2xl border-2 border-purple-100 bg-[#F7F5FF]/70 space-y-3"
                                   >
                                     <div className="flex flex-wrap items-center justify-between gap-2">
-                                      <span className="text-xs font-semibold text-slate-800">
+                                      <span className="text-xs font-extrabold text-[#46178F]">
                                         Decision {cIdx + 1}
                                       </span>
                                       <div className="flex items-center gap-3">
-                                        <label className="inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer">
+                                        <label className="inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer">
                                           <input
                                             type="checkbox"
                                             checked={choice.isCorrect}
@@ -1694,12 +1974,12 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                                                 isCorrect: e.target.checked,
                                               })
                                             }
-                                            className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                                            className="rounded border-slate-300 text-[#26890C] focus:ring-[#26890C]"
                                           />
                                           <span
                                             className={
                                               choice.isCorrect
-                                                ? 'text-emerald-700 font-semibold'
+                                                ? 'text-[#26890C] font-extrabold'
                                                 : 'text-slate-600'
                                             }
                                           >
@@ -1719,22 +1999,23 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
 
                                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                                       <div className="sm:col-span-8">
-                                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
                                           Spoken Option (Player Speech Bubble)
                                         </label>
                                         <input
                                           type="text"
+                                          dir="auto"
                                           value={choice.label}
                                           onChange={(e) =>
                                             handleUpdateChoice(nodeId, choice.id, {
                                               label: e.target.value,
                                             })
                                           }
-                                          className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                                          className="w-full px-3 py-2 text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#46178F]"
                                         />
                                       </div>
                                       <div className="sm:col-span-4">
-                                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
                                           Response Style
                                         </label>
                                         <select
@@ -1744,7 +2025,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                                               approachLabel: e.target.value,
                                             })
                                           }
-                                          className="w-full px-3 py-2 text-xs text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                                          className="w-full px-3 py-2 text-xs font-semibold text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#46178F]"
                                         >
                                           <option value="">Select style</option>
                                           {styleOptions.map((styleOpt) => (
@@ -1757,202 +2038,149 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                                     </div>
 
                                     <div>
-                                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
                                         Feedback After Selection
                                       </label>
                                       <input
                                         type="text"
+                                        dir="auto"
                                         value={choice.feedback}
                                         onChange={(e) =>
                                           handleUpdateChoice(nodeId, choice.id, {
                                             feedback: e.target.value,
                                           })
                                         }
-                                        className="w-full px-3 py-2 text-xs text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                                        className="w-full px-3 py-2 text-xs font-medium text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#46178F]"
                                       />
                                     </div>
 
-                                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                                      <div className="flex flex-wrap items-center gap-2 flex-1">
-                                        <span className="text-xs font-medium text-slate-600 shrink-0">
-                                          Branches to:
-                                        </span>
-                                        <select
-                                          value={
-                                            scenario.nodes[choice.nextNodeId] &&
-                                            choice.nextNodeId !== nodeId
-                                              ? choice.nextNodeId
-                                              : ''
-                                          }
-                                          onChange={(e) =>
-                                            handleUpdateChoice(nodeId, choice.id, {
-                                              nextNodeId: e.target.value,
-                                            })
-                                          }
-                                          className="min-w-[180px] flex-1 px-2.5 py-1.5 text-xs text-slate-900 bg-white border border-slate-200 rounded-md"
-                                        >
-                                          <option value="" disabled>
-                                            Select target scene
-                                          </option>
-                                          {sceneTargets.filter((id) => id !== nodeId).length > 0 && (
-                                            <optgroup label="Scenes">
-                                              {sceneTargets
-                                                .filter((id) => id !== nodeId)
-                                                .map((id) => (
-                                                  <option key={id} value={id}>
-                                                    {scenario.nodes[id].chapterLabel}
-                                                  </option>
-                                                ))}
-                                            </optgroup>
-                                          )}
-                                          {endingTargets.filter((id) => id !== nodeId).length > 0 && (
-                                            <optgroup label="Endings">
-                                              {endingTargets
-                                                .filter((id) => id !== nodeId)
-                                                .map((id) => (
-                                                  <option key={id} value={id}>
-                                                    {scenario.nodes[id].chapterLabel} (Ending)
-                                                  </option>
-                                                ))}
-                                            </optgroup>
-                                          )}
-                                        </select>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleCreateLinkedSceneForChoice(
-                                              nodeId,
-                                              choice.id,
-                                              false
-                                            )
-                                          }
-                                          className="px-2 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 whitespace-nowrap"
-                                        >
-                                          + New Scene
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleCreateLinkedSceneForChoice(
-                                              nodeId,
-                                              choice.id,
-                                              true
-                                            )
-                                          }
-                                          className="px-2 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-100 whitespace-nowrap"
-                                        >
-                                          + New Ending
-                                        </button>
-                                      </div>
-
-                                      {scenario.npcs.length > 0 && (
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            const firstNpc = scenario.npcs[0];
-                                            handleUpdateChoice(nodeId, choice.id, {
-                                              relationshipImpacts: [
-                                                ...choice.relationshipImpacts,
-                                                {
-                                                  npcId: firstNpc.id,
-                                                  delta: choice.isCorrect ? 10 : -10,
-                                                  reason: '',
-                                                },
-                                              ],
-                                            });
-                                          }}
-                                          className="text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap"
-                                        >
-                                          + Relationship Impact
-                                        </button>
-                                      )}
-                                    </div>
-
-                                    {choice.relationshipImpacts.length > 0 && (
-                                      <div className="space-y-1.5 pt-1">
-                                        {choice.relationshipImpacts.map((imp, rIdx) => (
-                                          <div
-                                            key={rIdx}
-                                            className="flex flex-wrap items-center gap-2 bg-white p-2 rounded-md border border-slate-200"
-                                          >
-                                            <select
-                                              value={imp.npcId}
-                                              onChange={(e) => {
-                                                const next = choice.relationshipImpacts.map(
-                                                  (ri, i) =>
-                                                    i === rIdx
-                                                      ? { ...ri, npcId: e.target.value }
-                                                      : ri
-                                                );
-                                                handleUpdateChoice(nodeId, choice.id, {
-                                                  relationshipImpacts: next,
-                                                });
-                                              }}
-                                              className="px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded"
-                                            >
-                                              {scenario.npcs.map((n) => (
-                                                <option key={n.id} value={n.id}>
-                                                  {n.name}
+                                    {/* Branch Target Selector */}
+                                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                                      <span className="text-xs font-bold text-slate-600 shrink-0">
+                                        Branches to:
+                                      </span>
+                                      <select
+                                        value={
+                                          scenario.nodes[choice.nextNodeId] &&
+                                          choice.nextNodeId !== nodeId
+                                            ? choice.nextNodeId
+                                            : ''
+                                        }
+                                        onChange={(e) =>
+                                          handleUpdateChoice(nodeId, choice.id, {
+                                            nextNodeId: e.target.value,
+                                          })
+                                        }
+                                        className="min-w-[180px] flex-1 px-2.5 py-1.5 text-xs font-semibold text-slate-900 bg-white border border-slate-200 rounded-lg"
+                                      >
+                                        <option value="" disabled>
+                                          Select target scene
+                                        </option>
+                                        {sceneTargets.filter((id) => id !== nodeId).length > 0 && (
+                                          <optgroup label="Scenes">
+                                            {sceneTargets
+                                              .filter((id) => id !== nodeId)
+                                              .map((id) => (
+                                                <option key={id} value={id}>
+                                                  {scenario.nodes[id].chapterLabel}
                                                 </option>
                                               ))}
-                                            </select>
+                                          </optgroup>
+                                        )}
+                                        {endingTargets.filter((id) => id !== nodeId).length > 0 && (
+                                          <optgroup label="Endings">
+                                            {endingTargets
+                                              .filter((id) => id !== nodeId)
+                                              .map((id) => (
+                                                <option key={id} value={id}>
+                                                  {scenario.nodes[id].chapterLabel} (Ending)
+                                                </option>
+                                              ))}
+                                          </optgroup>
+                                        )}
+                                      </select>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleCreateLinkedSceneForChoice(
+                                            nodeId,
+                                            choice.id,
+                                            false
+                                          )
+                                        }
+                                        className="px-2.5 py-1.5 text-xs font-bold text-[#46178F] bg-purple-50 border border-purple-200 rounded-lg hover:bg-purple-100 whitespace-nowrap"
+                                      >
+                                        + New Scene
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleCreateLinkedSceneForChoice(
+                                            nodeId,
+                                            choice.id,
+                                            true
+                                          )
+                                        }
+                                        className="px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 whitespace-nowrap"
+                                      >
+                                        + New Ending
+                                      </button>
+                                    </div>
 
-                                            <input
-                                              type="number"
-                                              value={imp.delta}
-                                              onChange={(e) => {
-                                                const next = choice.relationshipImpacts.map(
-                                                  (ri, i) =>
-                                                    i === rIdx
-                                                      ? {
-                                                          ...ri,
-                                                          delta: Number(e.target.value) || 0,
-                                                        }
-                                                      : ri
-                                                );
-                                                handleUpdateChoice(nodeId, choice.id, {
-                                                  relationshipImpacts: next,
-                                                });
-                                              }}
-                                              className="w-16 px-2 py-1 text-xs font-mono bg-slate-50 border border-slate-200 rounded"
-                                            />
-
-                                            <input
-                                              type="text"
-                                              value={imp.reason}
-                                              onChange={(e) => {
-                                                const next = choice.relationshipImpacts.map(
-                                                  (ri, i) =>
-                                                    i === rIdx
-                                                      ? { ...ri, reason: e.target.value }
-                                                      : ri
-                                                );
-                                                handleUpdateChoice(nodeId, choice.id, {
-                                                  relationshipImpacts: next,
-                                                });
-                                              }}
-                                              aria-label="Trust change reason"
-                                              className="flex-1 min-w-[140px] px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded"
-                                            />
-
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                const next = choice.relationshipImpacts.filter(
-                                                  (_, i) => i !== rIdx
-                                                );
-                                                handleUpdateChoice(nodeId, choice.id, {
-                                                  relationshipImpacts: next,
-                                                });
-                                              }}
-                                              className="p-1 text-slate-400 hover:text-rose-600"
-                                            >
-                                              <X className="w-3.5 h-3.5" />
-                                            </button>
-                                          </div>
-                                        ))}
+                                    {/* Character Expression Reactions (keep current by default unless changed here) */}
+                                    <div className="pt-2 border-t border-purple-100/80 space-y-2">
+                                      <div className="text-[11px] font-bold text-slate-600">
+                                        Character Expressions After This Choice (optional — stays
+                                        as scene expression unless changed)
                                       </div>
-                                    )}
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                                        {[
+                                          { id: 'player', name: `Player (${scenarioPlayer.name})` },
+                                          ...scenario.npcs.map((n) => ({
+                                            id: n.id,
+                                            name: n.name,
+                                          })),
+                                        ].map((charItem) => {
+                                          const currentReaction =
+                                            choice.characterReactions?.[charItem.id] || '';
+                                          return (
+                                            <div
+                                              key={charItem.id}
+                                              className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200"
+                                            >
+                                              <span className="text-[11px] font-bold text-slate-700 truncate">
+                                                {charItem.name}
+                                              </span>
+                                              <select
+                                                value={currentReaction}
+                                                onChange={(e) => {
+                                                  const val = e.target.value as Expression | '';
+                                                  const nextReactions = {
+                                                    ...(choice.characterReactions || {}),
+                                                  };
+                                                  if (!val) {
+                                                    delete nextReactions[charItem.id];
+                                                  } else {
+                                                    nextReactions[charItem.id] = val;
+                                                  }
+                                                  handleUpdateChoice(nodeId, choice.id, {
+                                                    characterReactions: nextReactions,
+                                                  });
+                                                }}
+                                                className="px-2 py-1 text-[11px] font-semibold bg-[#F7F5FF] border border-purple-200 rounded text-slate-800"
+                                              >
+                                                <option value="">Keep current</option>
+                                                {EXPRESSION_UPLOAD_SLOTS.map((slot) => (
+                                                  <option key={slot.key} value={slot.key}>
+                                                    {slot.label}
+                                                  </option>
+                                                ))}
+                                              </select>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
                                   </div>
                                 );
                               })}
@@ -1960,24 +2188,25 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                           )}
                         </div>
                       ) : (
-                        <div className="pt-4 border-t border-slate-100 space-y-4">
-                          <h3 className="text-sm font-semibold text-slate-900">Ending Details</h3>
+                        <div className="pt-4 border-t border-purple-100 space-y-4">
+                          <h3 className="text-sm font-bold text-slate-900">Ending Details</h3>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                              <label className="block text-xs font-medium text-slate-700 mb-1">
+                              <label className="block text-xs font-bold text-slate-700 mb-1">
                                 Ending Title
                               </label>
                               <input
                                 type="text"
+                                dir="auto"
                                 value={node.endingTitle || ''}
                                 onChange={(e) =>
                                   updateNode(nodeId, { endingTitle: e.target.value })
                                 }
-                                className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg"
+                                className="w-full px-3 py-2 text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-xl"
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-medium text-slate-700 mb-1">
+                              <label className="block text-xs font-bold text-slate-700 mb-1">
                                 Outcome Tone
                               </label>
                               <select
@@ -1990,7 +2219,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                                       | 'strained',
                                   })
                                 }
-                                className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg"
+                                className="w-full px-3 py-2 text-sm font-semibold text-slate-900 bg-white border border-slate-200 rounded-xl"
                               >
                                 <option value="optimal">Optimal Resolution</option>
                                 <option value="mixed">Mixed Resolution</option>
@@ -1999,16 +2228,17 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                             </div>
                           </div>
                           <div>
-                            <label className="block text-xs font-medium text-slate-700 mb-1">
+                            <label className="block text-xs font-bold text-slate-700 mb-1">
                               Ending Summary
                             </label>
                             <textarea
                               rows={3}
+                              dir="auto"
                               value={node.endingSummary || ''}
                               onChange={(e) =>
                                 updateNode(nodeId, { endingSummary: e.target.value })
                               }
-                              className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg"
+                              className="w-full px-3 py-2 text-sm font-medium text-slate-900 bg-white border border-slate-200 rounded-xl"
                             />
                           </div>
                         </div>
@@ -2028,15 +2258,15 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
       {editorTab === 'characters' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: Cast Roster — choose which character is the Player */}
-          <aside className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-4 space-y-4">
+          <aside className="lg:col-span-4 bg-white border-2 border-purple-100 rounded-3xl p-4 space-y-4 shadow-sm">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900">
+              <h2 className="text-base font-bold text-slate-900 font-display">
                 Cast ({1 + scenario.npcs.length})
               </h2>
               <button
                 type="button"
                 onClick={handleAddCharacter}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700"
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-extrabold text-white bg-[#46178F] rounded-xl hover:bg-[#5c23b5]"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add Character
@@ -2047,21 +2277,21 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
               {/* Current Player Card */}
               <div
                 onClick={() => setSelectedCastKey('player')}
-                className={`p-3 rounded-lg border flex items-center justify-between gap-2 cursor-pointer ${
+                className={`p-3 rounded-2xl border-2 flex items-center justify-between gap-2 cursor-pointer ${
                   isPlayerSelected
-                    ? 'border-blue-600 bg-blue-50/60'
-                    : 'border-slate-200 hover:bg-slate-50'
+                    ? 'border-[#46178F] bg-purple-50/70'
+                    : 'border-slate-200 hover:bg-purple-50/30'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-10 rounded bg-slate-900 overflow-hidden flex items-end justify-center shrink-0">
+                  <div className="w-9 h-10 rounded-lg bg-slate-900 overflow-hidden flex items-end justify-center shrink-0">
                     <CharacterAvatar appearance={scenarioPlayer} className="w-9 h-10" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-slate-900 truncate">
+                    <div className="text-xs font-bold text-slate-900 truncate">
                       {scenarioPlayer.name || 'Player'}
                     </div>
-                    <div className="text-[11px] font-medium text-blue-700 flex items-center gap-1">
+                    <div className="text-[11px] font-extrabold text-[#46178F] flex items-center gap-1">
                       <UserCheck className="w-3 h-3" />
                       Active Player
                     </div>
@@ -2069,26 +2299,26 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                 </div>
               </div>
 
-              {/* Co-Characters — click "Set as Player" to assign any character as the Player */}
+              {/* Co-Characters */}
               {scenario.npcs.map((npc) => {
                 const selected = !isPlayerSelected && selectedNpc?.id === npc.id;
                 return (
                   <div
                     key={npc.id}
                     onClick={() => setSelectedCastKey(npc.id)}
-                    className={`p-3 rounded-lg border space-y-2 cursor-pointer ${
+                    className={`p-3 rounded-2xl border-2 space-y-2 cursor-pointer ${
                       selected
-                        ? 'border-blue-600 bg-blue-50/50'
-                        : 'border-slate-200 hover:bg-slate-50'
+                        ? 'border-[#46178F] bg-purple-50/60'
+                        : 'border-slate-200 hover:bg-purple-50/30'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-9 h-10 rounded bg-slate-100 overflow-hidden flex items-end justify-center shrink-0">
+                        <div className="w-9 h-10 rounded-lg bg-slate-100 overflow-hidden flex items-end justify-center shrink-0">
                           <CharacterAvatar appearance={npc.avatar} className="w-9 h-10" />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-900 truncate">
+                          <div className="text-xs font-bold text-slate-900 truncate">
                             {npc.name || 'Character'}
                           </div>
                           <div className="text-[11px] text-slate-500 truncate">
@@ -2115,7 +2345,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                         e.stopPropagation();
                         handleChooseNpcAsPlayer(npc.id);
                       }}
-                      className="w-full py-1 px-2 text-[11px] font-medium text-slate-700 bg-white border border-slate-200 rounded hover:border-blue-600 hover:text-blue-700 transition-colors"
+                      className="w-full py-1.5 px-2 text-[11px] font-bold text-[#46178F] bg-white border border-purple-200 rounded-xl hover:bg-purple-50 transition-colors"
                     >
                       Choose as Player
                     </button>
@@ -2125,16 +2355,16 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
             </div>
           </aside>
 
-          {/* Right: Selected Character Details + Per-Style Uploads */}
-          <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-6 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
+          {/* Right: Selected Character Details (Trust Level removed) */}
+          <div className="lg:col-span-8 bg-white border-2 border-purple-100 rounded-3xl p-6 space-y-6 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-purple-100">
               <div>
-                <h2 className="text-base font-semibold text-slate-900">
+                <h2 className="text-lg font-bold text-slate-900 font-display">
                   {isPlayerSelected
                     ? `Player: ${scenarioPlayer.name}`
                     : selectedNpc?.name || 'Character'}
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs font-medium text-slate-500">
                   {isPlayerSelected
                     ? 'This character is currently controlled by the player.'
                     : 'Co-character on stage. You can assign them as the Player on the left.'}
@@ -2144,7 +2374,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                 <button
                   type="button"
                   onClick={() => handleChooseNpcAsPlayer(selectedNpc.id)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#46178F] bg-purple-50 border border-purple-200 rounded-xl hover:bg-purple-100"
                 >
                   <UserCheck className="w-3.5 h-3.5" />
                   Set as Player
@@ -2155,7 +2385,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
             <div className="flex flex-col sm:flex-row gap-6 items-start">
               {/* Stage Preview + Expression Toggle */}
               <div className="w-44 shrink-0 space-y-3">
-                <div className="h-52 rounded-xl bg-slate-900 overflow-hidden flex items-end justify-center relative">
+                <div className="h-52 rounded-2xl bg-slate-900 overflow-hidden flex items-end justify-center relative border-2 border-purple-200">
                   <img
                     src={BACKDROPS.boardroom.imageUrl}
                     alt="Character preview"
@@ -2180,10 +2410,10 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                       key={slot.key}
                       type="button"
                       onClick={() => setPreviewExpression(slot.key)}
-                      className={`py-1 px-1.5 text-[11px] font-medium rounded border truncate ${
+                      className={`py-1 px-1.5 text-[11px] font-bold rounded-lg border truncate ${
                         previewExpression === slot.key
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                          ? 'bg-[#46178F] text-white border-[#46178F]'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-purple-50'
                       }`}
                     >
                       {slot.label}
@@ -2192,15 +2422,16 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                 </div>
               </div>
 
-              {/* Name, Role & Info */}
+              {/* Name, Role & Per-Style Uploads */}
               <div className="flex-1 space-y-4 w-full">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
                       Character Name
                     </label>
                     <input
                       type="text"
+                      dir="auto"
                       value={isPlayerSelected ? scenarioPlayer.name : selectedNpc?.name || ''}
                       onChange={(e) => {
                         if (isPlayerSelected) {
@@ -2209,15 +2440,16 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                           handleUpdateNpc(selectedNpc.id, { name: e.target.value });
                         }
                       }}
-                      className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg"
+                      className="w-full px-3 py-2 text-sm font-semibold text-slate-900 bg-[#F7F5FF] border border-purple-200 rounded-xl"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
                       Job Title / Role
                     </label>
                     <input
                       type="text"
+                      dir="auto"
                       value={isPlayerSelected ? scenarioPlayer.role : selectedNpc?.role || ''}
                       onChange={(e) => {
                         if (isPlayerSelected) {
@@ -2226,55 +2458,32 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                           handleUpdateNpc(selectedNpc.id, { role: e.target.value });
                         }
                       }}
-                      className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg"
+                      className="w-full px-3 py-2 text-sm font-semibold text-slate-900 bg-[#F7F5FF] border border-purple-200 rounded-xl"
                     />
                   </div>
                 </div>
 
                 {!isPlayerSelected && selectedNpc && (
-                  <>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Bio / Perspective
-                      </label>
-                      <input
-                        type="text"
-                        value={selectedNpc.bio}
-                        onChange={(e) =>
-                          handleUpdateNpc(selectedNpc.id, { bio: e.target.value })
-                        }
-                        className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg"
-                      />
-                    </div>
-                    <div>
-                      <div className="flex justify-between text-xs mb-1">
-                        <span className="font-medium text-slate-700">
-                          Starting Trust Level
-                        </span>
-                        <span className="font-mono font-semibold text-slate-900">
-                          {selectedNpc.initialTrust}%
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={10}
-                        max={90}
-                        value={selectedNpc.initialTrust}
-                        onChange={(e) =>
-                          handleUpdateNpc(selectedNpc.id, {
-                            initialTrust: Number(e.target.value),
-                          })
-                        }
-                        className="w-full"
-                      />
-                    </div>
-                  </>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Bio / Perspective
+                    </label>
+                    <input
+                      type="text"
+                      dir="auto"
+                      value={selectedNpc.bio}
+                      onChange={(e) =>
+                        handleUpdateNpc(selectedNpc.id, { bio: e.target.value })
+                      }
+                      className="w-full px-3 py-2 text-sm font-medium text-slate-900 bg-[#F7F5FF] border border-purple-200 rounded-xl"
+                    />
+                  </div>
                 )}
 
                 {/* Per-Expression Custom Image Uploads */}
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="p-3.5 rounded-2xl bg-[#F7F5FF] border border-purple-200 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-900">
+                    <span className="text-xs font-bold text-slate-900">
                       Upload Images by Expression Style
                     </span>
                     {activeCastHasUpload && (
@@ -2285,7 +2494,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                             isPlayerSelected ? 'player' : selectedNpc!.id
                           )
                         }
-                        className="text-xs font-medium text-rose-600 hover:underline"
+                        className="text-xs font-bold text-rose-600 hover:underline"
                       >
                         Use Built-in Avatar
                       </button>
@@ -2303,10 +2512,10 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                       return (
                         <div
                           key={slot.key}
-                          className="p-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2"
+                          className="p-2 rounded-xl bg-white border border-purple-100 flex items-center justify-between gap-2"
                         >
                           <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-8 h-9 rounded bg-slate-100 overflow-hidden flex items-center justify-center shrink-0">
+                            <div className="w-8 h-9 rounded-lg bg-slate-100 overflow-hidden flex items-center justify-center shrink-0">
                               {img ? (
                                 <img
                                   src={img}
@@ -2317,7 +2526,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                                 <span className="text-[10px] text-slate-400">—</span>
                               )}
                             </div>
-                            <span className="text-xs font-medium text-slate-700 truncate">
+                            <span className="text-xs font-bold text-slate-700 truncate">
                               {slot.label}
                             </span>
                           </div>
@@ -2332,7 +2541,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                                 castImageInputRef.current?.click();
                               }}
                               title={`Upload ${slot.label} image`}
-                              className="p-1.5 text-slate-600 hover:text-blue-600 rounded hover:bg-blue-50"
+                              className="p-1.5 text-slate-600 hover:text-[#46178F] rounded-lg hover:bg-purple-50"
                             >
                               <Upload className="w-3.5 h-3.5" />
                             </button>
@@ -2357,11 +2566,11 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
               </div>
             </div>
 
-            {/* Built-in Avatar Controls (when not using custom uploads) */}
+            {/* Built-in Avatar Controls */}
             {!activeCastHasUpload && (
-              <div className="pt-5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="pt-5 border-t border-purple-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <span className="block text-xs font-medium text-slate-700 mb-2">
+                  <span className="block text-xs font-bold text-slate-700 mb-2">
                     Skin Tone
                   </span>
                   <div className="flex flex-wrap gap-2">
@@ -2380,7 +2589,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                         }}
                         className={`w-7 h-7 rounded-full border-2 ${
                           activeCastAvatar.skinTone === t.value
-                            ? 'border-blue-600 scale-110'
+                            ? 'border-[#46178F] scale-110'
                             : 'border-slate-200'
                         }`}
                         style={{ backgroundColor: t.value }}
@@ -2390,7 +2599,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                 </div>
 
                 <div>
-                  <span className="block text-xs font-medium text-slate-700 mb-2">
+                  <span className="block text-xs font-bold text-slate-700 mb-2">
                     Hairstyle & Color
                   </span>
                   <div className="flex gap-2">
@@ -2408,7 +2617,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                           });
                         }
                       }}
-                      className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                      className="flex-1 px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg"
                     >
                       {HAIR_STYLES.map((h) => (
                         <option key={h.value} value={h.value}>
@@ -2427,7 +2636,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                           });
                         }
                       }}
-                      className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                      className="px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg"
                     >
                       {HAIR_COLORS.map((c) => (
                         <option key={c.value} value={c.value}>
@@ -2439,7 +2648,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                 </div>
 
                 <div>
-                  <span className="block text-xs font-medium text-slate-700 mb-2">
+                  <span className="block text-xs font-bold text-slate-700 mb-2">
                     Outfit & Color
                   </span>
                   <div className="flex gap-2">
@@ -2457,7 +2666,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                           });
                         }
                       }}
-                      className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                      className="flex-1 px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg"
                     >
                       {OUTFIT_STYLES.map((o) => (
                         <option key={o.value} value={o.value}>
@@ -2476,7 +2685,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                           });
                         }
                       }}
-                      className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                      className="px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg"
                     >
                       {OUTFIT_COLORS.map((c) => (
                         <option key={c.value} value={c.value}>
@@ -2488,7 +2697,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                 </div>
 
                 <div>
-                  <span className="block text-xs font-medium text-slate-700 mb-2">
+                  <span className="block text-xs font-bold text-slate-700 mb-2">
                     Eyewear
                   </span>
                   <select
@@ -2502,7 +2711,7 @@ export const FacilitatorStudio: React.FC<FacilitatorStudioProps> = ({
                         });
                       }
                     }}
-                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                    className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg"
                   >
                     {EYEWEAR_STYLES.map((ew) => (
                       <option key={ew.value} value={ew.value}>

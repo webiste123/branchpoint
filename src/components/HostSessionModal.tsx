@@ -1,9 +1,33 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { X, Copy, Check, Users, RefreshCw, Loader2, Lock, AlertTriangle } from 'lucide-react';
-import type { Scenario, ParticipantResult } from '../types/scenario';
+import {
+  X,
+  Copy,
+  Check,
+  Users,
+  RefreshCw,
+  Loader2,
+  Lock,
+  AlertTriangle,
+  BarChart3,
+  ListChecks,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  ChevronDown,
+  ChevronRight,
+} from 'lucide-react';
+import type { Scenario, ParticipantResult, StoryNode } from '../types/scenario';
+import { safeFetchJson, encodeScenarioForStaticShare } from '../utils/api';
 
 const HOST_SESSIONS_KEY = 'branchpoint_host_sessions_v1';
+
+const OPTION_BAR_COLORS = [
+  'bg-[#E21B3C]',
+  'bg-[#1368CE]',
+  'bg-[#D89E00]',
+  'bg-[#26890C]',
+];
 
 function getStoredHostCode(scenarioId: string): string | undefined {
   try {
@@ -47,35 +71,64 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
   const [sessionActive, setSessionActive] = useState<boolean>(true);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [staticFallbackUrl, setStaticFallbackUrl] = useState<string | null>(null);
+  const [staticMediaStripped, setStaticMediaStripped] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
+  const [liveTab, setLiveTab] = useState<'questions' | 'participants'>('questions');
+  const [expandedParticipantIds, setExpandedParticipantIds] = useState<Record<string, boolean>>({});
 
   const isPrivatePreviewUrl =
     typeof window !== 'undefined' && window.location.hostname.startsWith('ais-dev-');
+
+  const baseAppUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}`
+      : '';
 
   const createOrReuseSession = useCallback(
     async (forceNew = false) => {
       setLoading(true);
       setError(null);
+      setStaticFallbackUrl(null);
       try {
         const savedCode = forceNew ? undefined : getStoredHostCode(scenario.id);
-        const res = await fetch('/api/sessions', {
+        const result = await safeFetchJson<{
+          code: string;
+          session: { participants: ParticipantResult[]; isActive?: boolean };
+        }>('/api/sessions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ scenario, code: savedCode, forceNew }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data?.error || 'Could not start live session.');
-        setStoredHostCode(scenario.id, data.code);
-        setCode(data.code);
-        setParticipants(data.session?.participants || []);
-        setSessionActive(data.session?.isActive !== false);
+
+        if (result.isHtmlFallback) {
+          // Hosted on a static server (e.g. GitHub Pages) where /api/sessions is unavailable
+          const { encoded, strippedCustomMedia } = encodeScenarioForStaticShare(scenario);
+          if (encoded) {
+            setStaticFallbackUrl(`${baseAppUrl}#play=${encoded}`);
+            setStaticMediaStripped(strippedCustomMedia);
+            return;
+          }
+          throw new Error(
+            'Live multi-player sessions require the full app server (unavailable on static GitHub Pages when scenarios include large data).'
+          );
+        }
+
+        if (!result.ok || !result.data?.code) {
+          throw new Error(result.error || 'Could not start live session.');
+        }
+
+        setStoredHostCode(scenario.id, result.data.code);
+        setCode(result.data.code);
+        setParticipants(result.data.session?.participants || []);
+        setSessionActive(result.data.session?.isActive !== false);
       } catch (err: any) {
         setError(err?.message || 'Unable to host session.');
       } finally {
         setLoading(false);
       }
     },
-    [scenario]
+    [scenario, baseAppUrl]
   );
 
   useEffect(() => {
@@ -85,27 +138,66 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
   const fetchResults = useCallback(async () => {
     if (!code) return;
     try {
-      const res = await fetch(`/api/sessions/${code}/results?t=${Date.now()}`, {
+      const result = await safeFetchJson<{
+        participants: ParticipantResult[];
+        isActive?: boolean;
+      }>(`/api/sessions/${code}/results?t=${Date.now()}`, {
         cache: 'no-store',
       });
-      if (res.ok) {
-        const data = await res.json();
-        setParticipants(data.participants || []);
-        if (typeof data.isActive === 'boolean') {
-          setSessionActive(data.isActive);
+      if (result.ok && result.data) {
+        setParticipants(result.data.participants || []);
+        if (typeof result.data.isActive === 'boolean') {
+          setSessionActive(result.data.isActive);
         }
       }
     } catch {}
   }, [code]);
 
+  // Real-time WebSocket subscription + resilient fallback polling
   useEffect(() => {
     if (!code) return;
     fetchResults();
-    const interval = setInterval(fetchResults, 2000);
-    return () => clearInterval(interval);
+
+    let ws: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let closedByUnmount = false;
+
+    const connectWs = () => {
+      try {
+        const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${wsProtocol}//${window.location.host}/ws/sessions?code=${encodeURIComponent(code)}`;
+        ws = new WebSocket(wsUrl);
+        ws.onmessage = (event) => {
+          try {
+            const msg = JSON.parse(event.data);
+            if (msg?.type === 'session:state') {
+              setParticipants(msg.participants || []);
+              if (typeof msg.isActive === 'boolean') {
+                setSessionActive(msg.isActive);
+              }
+            }
+          } catch {}
+        };
+        ws.onclose = () => {
+          if (!closedByUnmount) {
+            reconnectTimer = window.setTimeout(connectWs, 3000);
+          }
+        };
+      } catch {}
+    };
+
+    connectWs();
+    const pollInterval = window.setInterval(fetchResults, 4000);
+
+    return () => {
+      closedByUnmount = true;
+      window.clearInterval(pollInterval);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (ws) ws.close();
+    };
   }, [code, fetchResults]);
 
-  const joinUrl = code ? `${window.location.origin}/?join=${code}` : '';
+  const joinUrl = staticFallbackUrl || (code ? `${baseAppUrl}?join=${code}` : '');
 
   const handleCopyLink = async () => {
     if (!joinUrl) return;
@@ -119,69 +211,129 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
   const handleEndSession = async () => {
     if (!code) return;
     try {
-      await fetch(`/api/sessions/${code}/end`, { method: 'POST' });
-      clearStoredHostCode(scenario.id);
-      setSessionActive(false);
+      const res = await safeFetchJson(`/api/sessions/${code}/end`, { method: 'POST' });
+      if (res.ok) {
+        clearStoredHostCode(scenario.id);
+        setSessionActive(false);
+      }
     } catch {}
   };
 
+  // Ordered decision scenes for Kahoot-style breakdown
+  const decisionScenes: StoryNode[] = useMemo(() => {
+    const order =
+      scenario.nodeOrder && scenario.nodeOrder.length > 0
+        ? scenario.nodeOrder.filter((id) => Boolean(scenario.nodes[id]))
+        : Object.keys(scenario.nodes);
+    const missing = Object.keys(scenario.nodes).filter((id) => !order.includes(id));
+    return [...order, ...missing]
+      .map((id) => scenario.nodes[id])
+      .filter((n) => n && !n.isEnding && (n.choices?.length || 0) > 0);
+  }, [scenario]);
+
+  // Live latest answer events across all participants
+  const liveAnswerEvents = useMemo(() => {
+    const events: {
+      key: string;
+      playerName: string;
+      sceneLabel: string;
+      choiceLabel: string;
+      isCorrect: boolean;
+      timedOut: boolean;
+      pointsEarned: number;
+    }[] = [];
+    participants.forEach((p) => {
+      (p.decisions || []).forEach((d, idx) => {
+        events.push({
+          key: `${p.id}_${d.nodeId}_${idx}`,
+          playerName: p.playerName,
+          sceneLabel: d.chapterLabel,
+          choiceLabel: d.choiceLabel,
+          isCorrect: d.isCorrect,
+          timedOut: d.timedOut,
+          pointsEarned: d.pointsEarned,
+        });
+      });
+    });
+    return events.reverse().slice(0, 8);
+  }, [participants]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
-      <div className="w-full max-w-3xl bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
-          <div>
-            <p className="text-xs font-medium text-blue-600">Live Participant Session</p>
-            <h2 className="text-lg font-semibold text-slate-900 truncate">
-              {scenario.topic}
-            </h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1B0740]/70 backdrop-blur-sm">
+      <div className="w-full max-w-4xl bg-white border-2 border-purple-200 rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-purple-100 bg-[#46178F] text-white">
+          <div className="min-w-0">
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-purple-200">
+              {staticFallbackUrl ? 'Static QR Share Mode' : 'Live Kahoot-Style Session'}
+            </p>
+            <h2 className="text-lg font-bold truncate font-display">{scenario.topic}</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100"
+            className="p-2 text-purple-200 hover:text-white rounded-xl hover:bg-white/10"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <div className="p-6 overflow-y-auto space-y-6">
-          {isPrivatePreviewUrl && (
-            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
+          {isPrivatePreviewUrl && !staticFallbackUrl && (
+            <div className="p-3.5 rounded-2xl bg-amber-50 border-2 border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div>
-                <span className="font-semibold">Private Preview Mode:</span> Links created from
-                the <span className="font-mono">ais-dev</span> workspace preview require your
-                Google sign-in for security. Publish or open your public Shared App URL before
-                sharing the QR code so external players can join without logging in.
+                <span className="font-bold">Private Preview Mode:</span> Links created from the{' '}
+                <span className="font-mono">ais-dev</span> workspace preview require your Google
+                sign-in. Open your public Shared App URL before sharing so external participants can
+                join without signing in.
+              </div>
+            </div>
+          )}
+
+          {staticFallbackUrl && (
+            <div className="p-3.5 rounded-2xl bg-purple-50 border-2 border-purple-200 text-xs text-[#46178F] flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">Static Hosting Detected:</span> Your current host does
+                not run a live backend API, so a self-contained solo-play QR link was generated
+                instead
+                {staticMediaStripped
+                  ? ' (uploaded images were omitted to fit the QR code).'
+                  : '.'}{' '}
+                To see participants&apos; answers live, host from the active app server.
               </div>
             </div>
           )}
 
           {loading ? (
             <div className="py-12 text-center space-y-3">
-              <Loader2 className="w-7 h-7 animate-spin text-blue-600 mx-auto" />
-              <p className="text-sm text-slate-600">Preparing QR code & live Game PIN...</p>
+              <Loader2 className="w-8 h-8 animate-spin text-[#46178F] mx-auto" />
+              <p className="text-sm font-semibold text-slate-600">
+                Preparing QR code & live Game PIN...
+              </p>
             </div>
           ) : error ? (
-            <div className="p-4 rounded-lg bg-rose-50 border border-rose-200 text-sm text-rose-800">
+            <div className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-200 text-sm font-semibold text-rose-800">
               {error}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
               {/* Left: Scannable QR Code */}
-              <div className="md:col-span-5 flex flex-col items-center p-5 rounded-xl bg-slate-50 border border-slate-200">
-                {sessionActive ? (
-                  <div className="p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
+              <div className="md:col-span-5 flex flex-col items-center p-5 rounded-2xl bg-[#F7F5FF] border-2 border-purple-100">
+                {sessionActive || staticFallbackUrl ? (
+                  <div className="p-3 bg-white rounded-2xl border-2 border-purple-200 shadow-sm">
                     <QRCodeSVG value={joinUrl} size={184} level="M" />
                   </div>
                 ) : (
-                  <div className="w-[184px] h-[184px] rounded-xl bg-slate-200 flex flex-col items-center justify-center text-slate-600 text-xs gap-2">
+                  <div className="w-[184px] h-[184px] rounded-2xl bg-slate-200 flex flex-col items-center justify-center text-slate-600 text-xs font-bold gap-2">
                     <Lock className="w-6 h-6" />
                     <span>Session Link Expired</span>
                   </div>
                 )}
-                <p className="text-xs text-slate-500 mt-3 text-center">
-                  {sessionActive
+                <p className="text-xs font-medium text-slate-500 mt-3 text-center">
+                  {staticFallbackUrl
+                    ? 'Scan to play solo on any phone.'
+                    : sessionActive
                     ? 'Link expires automatically after the session or when ended.'
                     : 'Create a new PIN below to host another session.'}
                 </p>
@@ -189,67 +341,69 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
 
               {/* Right: Game PIN, Link & Controls */}
               <div className="md:col-span-7 space-y-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="text-xs font-medium text-slate-500 mb-1">Game PIN</div>
-                    <div className="text-4xl font-mono font-bold tracking-widest text-slate-900 tabular-nums">
-                      {code?.slice(0, 3)} {code?.slice(3)}
+                {!staticFallbackUrl && code && (
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-bold text-slate-500 mb-1">Game PIN</div>
+                      <div className="text-4xl font-mono font-bold tracking-widest text-[#46178F] tabular-nums">
+                        {code.slice(0, 3)} {code.slice(3)}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {sessionActive ? (
+                        <button
+                          type="button"
+                          onClick={handleEndSession}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-rose-700 bg-rose-50 border-2 border-rose-200 rounded-xl hover:bg-rose-100"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                          End Session
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => createOrReuseSession(true)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold text-white bg-[#46178F] rounded-xl hover:bg-[#5c23b5]"
+                        >
+                          New Session PIN
+                        </button>
+                      )}
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {sessionActive ? (
-                      <button
-                        type="button"
-                        onClick={handleEndSession}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg hover:bg-rose-100"
-                      >
-                        <Lock className="w-3.5 h-3.5" />
-                        End Session
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => createOrReuseSession(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700"
-                      >
-                        New Session PIN
-                      </button>
-                    )}
-                  </div>
-                </div>
+                )}
 
                 <div>
-                  <div className="text-xs font-medium text-slate-500 mb-1">Join Link</div>
+                  <div className="text-xs font-bold text-slate-500 mb-1">Join Link</div>
                   <div className="flex items-center gap-2">
                     <input
                       type="text"
                       readOnly
                       value={joinUrl}
-                      className="flex-1 px-3 py-2 text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded-lg"
+                      className="flex-1 px-3 py-2 text-xs font-mono text-slate-700 bg-[#F7F5FF] border-2 border-purple-100 rounded-xl"
                     />
                     <button
                       type="button"
                       onClick={handleCopyLink}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold text-white bg-[#46178F] rounded-xl hover:bg-[#5c23b5] whitespace-nowrap"
                     >
                       {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      {copied ? 'Copied' : 'Copy Link'}
+                      {copied ? 'Copied!' : 'Copy Link'}
                     </button>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between text-xs text-slate-600 pt-1">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-600 pt-1">
                   <span>
                     {scenario.timed
                       ? `Timed · ${scenario.secondsPerDecision}s`
                       : 'Untimed'}{' '}
                     · {scenario.pointsPerCorrect} pts / question
                   </span>
-                  {sessionActive && (
+                  {!staticFallbackUrl && sessionActive && (
                     <button
                       type="button"
                       onClick={() => createOrReuseSession(true)}
-                      className="text-blue-600 hover:underline font-medium"
+                      className="text-[#46178F] hover:underline font-bold"
                     >
                       Reset PIN
                     </button>
@@ -259,60 +413,304 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
             </div>
           )}
 
-          {/* Live Kahoot-Style Participant Leaderboard */}
-          {!loading && !error && (
-            <div className="pt-4 border-t border-slate-200 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                  <Users className="w-4 h-4 text-slate-500" />
-                  Live Participant Leaderboard ({participants.length})
-                </h3>
+          {/* LIVE KAHOOT & QUIZIZZ ANSWERS DASHBOARD */}
+          {!loading && !error && !staticFallbackUrl && (
+            <div className="pt-5 border-t-2 border-purple-100 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1 p-1 bg-purple-100/80 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setLiveTab('questions')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                        liveTab === 'questions'
+                          ? 'bg-[#46178F] text-white shadow-xs'
+                          : 'text-slate-700 hover:text-[#46178F]'
+                      }`}
+                    >
+                      <BarChart3 className="w-3.5 h-3.5" />
+                      Live Question Answers
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLiveTab('participants')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                        liveTab === 'participants'
+                          ? 'bg-[#46178F] text-white shadow-xs'
+                          : 'text-slate-700 hover:text-[#46178F]'
+                      }`}
+                    >
+                      <ListChecks className="w-3.5 h-3.5" />
+                      Participants & Answers ({participants.length})
+                    </button>
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   onClick={fetchResults}
-                  className="inline-flex items-center gap-1.5 text-xs text-slate-600 hover:text-slate-900"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#46178F] hover:underline"
                 >
-                  <RefreshCw className="w-3 h-3" />
+                  <RefreshCw className="w-3.5 h-3.5" />
                   Refresh
                 </button>
               </div>
 
+              {/* Recent Live Answers Feed */}
+              {liveAnswerEvents.length > 0 && (
+                <div className="p-3 rounded-2xl bg-[#F7F5FF] border border-purple-200/70 space-y-1.5">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wide text-[#46178F]">
+                    Live Answer Stream
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {liveAnswerEvents.slice(0, 4).map((ev) => (
+                      <div
+                        key={ev.key}
+                        className="px-2.5 py-1.5 rounded-xl bg-white border border-purple-100 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0 truncate">
+                          <span className="font-bold text-slate-900">{ev.playerName}</span>
+                          <span className="text-slate-500"> · {ev.sceneLabel}: </span>
+                          <span className="text-slate-700 font-medium">
+                            {ev.timedOut ? 'Timed out' : `“${ev.choiceLabel}”`}
+                          </span>
+                        </div>
+                        {ev.isCorrect ? (
+                          <span className="text-[#26890C] font-extrabold shrink-0">
+                            +{ev.pointsEarned}
+                          </span>
+                        ) : (
+                          <span className="text-rose-600 font-bold shrink-0">0 pts</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {participants.length === 0 ? (
-                <div className="p-6 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-center text-xs text-slate-500">
-                  Waiting for participants to join. Players appear here immediately when they
-                  start and update live after each decision.
+                <div className="p-8 rounded-2xl bg-[#F7F5FF] border-2 border-dashed border-purple-200 text-center space-y-1">
+                  <Users className="w-6 h-6 text-[#46178F] mx-auto mb-1" />
+                  <p className="text-sm font-bold text-slate-800">
+                    Waiting for participants to join
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Answers and live scores update automatically here the moment each player chooses!
+                  </p>
+                </div>
+              ) : liveTab === 'questions' ? (
+                /* KAHOOT-STYLE LIVE QUESTION BREAKDOWN */
+                <div className="space-y-4">
+                  {decisionScenes.map((scene, sIdx) => {
+                    const answersForScene = participants
+                      .map((p) => ({
+                        player: p,
+                        decision: p.decisions?.find((d) => d.nodeId === scene.id),
+                      }))
+                      .filter((item) => Boolean(item.decision));
+
+                    const totalAnswers = answersForScene.length;
+                    const correctAnswers = answersForScene.filter(
+                      (a) => a.decision?.isCorrect
+                    ).length;
+                    const accuracyPct =
+                      totalAnswers > 0 ? Math.round((correctAnswers / totalAnswers) * 100) : 0;
+                    const timedOutPlayers = answersForScene
+                      .filter((a) => a.decision?.timedOut)
+                      .map((a) => a.player.playerName);
+
+                    return (
+                      <div
+                        key={scene.id}
+                        className="p-4 rounded-2xl border-2 border-purple-100 bg-[#F7F5FF]/60 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <span className="text-[11px] font-extrabold uppercase text-[#46178F]">
+                              Question {sIdx + 1}
+                            </span>
+                            <h3 className="text-sm font-bold text-slate-900">
+                              {scene.chapterLabel}
+                            </h3>
+                          </div>
+                          <div className="text-xs font-mono font-bold text-slate-700 tabular-nums">
+                            {totalAnswers}/{participants.length} answered ·{' '}
+                            <span className="text-[#26890C]">{accuracyPct}% correct</span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          {(scene.choices || []).map((choice, cIdx) => {
+                            const pickers = answersForScene
+                              .filter(
+                                (a) =>
+                                  !a.decision?.timedOut && a.decision?.choiceId === choice.id
+                              )
+                              .map((a) => a.player.playerName);
+                            const pct =
+                              totalAnswers > 0
+                                ? Math.round((pickers.length / totalAnswers) * 100)
+                                : 0;
+                            const barColor =
+                              OPTION_BAR_COLORS[cIdx % OPTION_BAR_COLORS.length];
+
+                            return (
+                              <div
+                                key={choice.id}
+                                className="p-3 rounded-xl bg-white border border-purple-100 space-y-1.5"
+                              >
+                                <div className="flex items-start justify-between gap-3">
+                                  <div className="flex items-start gap-2 min-w-0">
+                                    <span
+                                      className={`w-3 h-3 rounded-sm shrink-0 mt-1 ${barColor}`}
+                                    />
+                                    <span
+                                      dir="auto"
+                                      className="text-xs font-bold text-slate-900 leading-snug"
+                                    >
+                                      “{choice.label || `Option ${cIdx + 1}`}”
+                                    </span>
+                                    {choice.isCorrect && (
+                                      <CheckCircle2 className="w-4 h-4 text-[#26890C] shrink-0" />
+                                    )}
+                                  </div>
+                                  <span className="text-xs font-mono font-bold text-slate-700 shrink-0 tabular-nums">
+                                    {pickers.length} ({pct}%)
+                                  </span>
+                                </div>
+
+                                <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                                  <div
+                                    className={`h-full transition-all duration-300 ${barColor}`}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+
+                                {pickers.length > 0 && (
+                                  <div className="text-[11px] font-semibold text-slate-500">
+                                    Picked by: {pickers.join(', ')}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+
+                          {timedOutPlayers.length > 0 && (
+                            <div className="text-[11px] font-semibold text-slate-500 flex items-center gap-1.5 px-1">
+                              <Clock className="w-3.5 h-3.5 text-amber-600" />
+                              Timed out: {timedOutPlayers.join(', ')}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
-                <div className="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100">
-                  {participants.map((p, idx) => (
-                    <div
-                      key={p.id}
-                      className="px-4 py-3 flex items-center justify-between gap-4 bg-white"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-800 text-xs font-mono font-semibold flex items-center justify-center shrink-0">
-                          {idx + 1}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold text-slate-900 truncate">
-                            {p.playerName}
+                /* QUIZIZZ-STYLE PARTICIPANT LEADERBOARD + ANSWER MATRIX */
+                <div className="border-2 border-purple-100 rounded-2xl overflow-hidden divide-y divide-purple-100">
+                  {participants.map((p, idx) => {
+                    const isExpanded = Boolean(expandedParticipantIds[p.id]);
+                    const pDecisions = p.decisions || [];
+                    return (
+                      <div key={p.id} className="bg-white">
+                        <div
+                          onClick={() =>
+                            setExpandedParticipantIds((prev) => ({
+                              ...prev,
+                              [p.id]: !prev[p.id],
+                            }))
+                          }
+                          className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-4 cursor-pointer hover:bg-[#F7F5FF]/60"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="w-7 h-7 rounded-xl bg-[#46178F] text-white text-xs font-mono font-bold flex items-center justify-center shrink-0">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-sm font-bold text-slate-900 truncate flex items-center gap-1.5">
+                                {p.playerName}
+                                {pDecisions.length > 0 &&
+                                  (isExpanded ? (
+                                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                                  ) : (
+                                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                                  ))}
+                              </div>
+                              <div className="text-xs font-medium text-slate-500 truncate">
+                                {p.status === 'playing'
+                                  ? `Playing · ${p.currentSceneLabel || 'Active'}`
+                                  : `Finished · ${p.endingTitle}`}
+                              </div>
+                            </div>
                           </div>
-                          <div className="text-xs text-slate-500 truncate">
-                            {p.status === 'playing' ? 'Playing now' : p.endingTitle}
-                          </div>
-                        </div>
-                      </div>
 
-                      <div className="text-right font-mono tabular-nums shrink-0">
-                        <div className="text-sm font-bold text-slate-900">
-                          {p.totalPoints} pts
+                          {/* Live Per-Question Answer Indicators */}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {pDecisions.map((d, dIdx) => (
+                              <span
+                                key={`${d.nodeId}_${dIdx}`}
+                                title={`${d.chapterLabel}: ${d.choiceLabel}`}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                                  d.timedOut
+                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                    : d.isCorrect
+                                    ? 'bg-emerald-50 text-[#26890C] border-emerald-200'
+                                    : 'bg-rose-50 text-rose-700 border-rose-200'
+                                }`}
+                              >
+                                Q{dIdx + 1}
+                                {d.timedOut ? (
+                                  <Clock className="w-3 h-3" />
+                                ) : d.isCorrect ? (
+                                  <CheckCircle2 className="w-3 h-3" />
+                                ) : (
+                                  <XCircle className="w-3 h-3" />
+                                )}
+                              </span>
+                            ))}
+                          </div>
+
+                          <div className="text-right font-mono tabular-nums shrink-0">
+                            <div className="text-sm font-bold text-[#46178F]">
+                              {p.totalPoints} pts
+                            </div>
+                            <div className="text-xs font-bold text-[#26890C]">
+                              {p.correctCount}/{p.totalDecisions} correct
+                            </div>
+                          </div>
                         </div>
-                        <div className="text-xs text-emerald-700">
-                          {p.correctCount}/{p.totalDecisions} correct
-                        </div>
+
+                        {/* Expanded Exact Spoken Answers List */}
+                        {isExpanded && pDecisions.length > 0 && (
+                          <div className="px-4 pb-3.5 pt-1 bg-[#F7F5FF]/70 space-y-1.5 border-t border-purple-100">
+                            {pDecisions.map((d, dIdx) => (
+                              <div
+                                key={`${d.nodeId}_${dIdx}`}
+                                className="flex items-start justify-between gap-3 text-xs p-2 rounded-xl bg-white border border-purple-100"
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-bold text-[#46178F]">
+                                    {d.chapterLabel}:
+                                  </span>{' '}
+                                  <span dir="auto" className="text-slate-800 font-medium">
+                                    {d.timedOut ? 'Timed out' : `“${d.choiceLabel}”`}
+                                  </span>
+                                </div>
+                                <span
+                                  className={`font-mono font-bold shrink-0 ${
+                                    d.isCorrect ? 'text-[#26890C]' : 'text-rose-600'
+                                  }`}
+                                >
+                                  {d.isCorrect ? `+${d.pointsEarned}` : '0'} pts
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
