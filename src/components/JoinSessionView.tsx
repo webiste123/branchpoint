@@ -108,22 +108,31 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
   };
 
   useEffect(() => {
+    let cancelled = false;
     if (initialStaticPlay) {
-      const decoded = decodeScenarioFromStaticShare(initialStaticPlay);
-      if (decoded) {
-        setScenario(decoded);
-        setSessionCode(`static_${decoded.id}`);
-        setIsStaticPlayMode(true);
+      (async () => {
+        const decoded = await decodeScenarioFromStaticShare(initialStaticPlay);
+        if (cancelled) return;
+        if (decoded) {
+          setScenario(decoded);
+          setSessionCode(`static_${decoded.id}`);
+          setIsStaticPlayMode(true);
+          setLoading(false);
+          return;
+        }
+        setError('Invalid or corrupted shared scenario link.');
         setLoading(false);
-        return;
-      }
-      setError('Invalid or corrupted shared scenario link.');
-      setLoading(false);
-      return;
+      })();
+      return () => {
+        cancelled = true;
+      };
     }
     if (initialCode) {
       fetchSession(initialCode);
     }
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialCode, initialStaticPlay]);
 

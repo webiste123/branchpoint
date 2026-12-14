@@ -103,15 +103,13 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
 
         if (result.isHtmlFallback) {
           // Hosted on a static server (e.g. GitHub Pages) where /api/sessions is unavailable
-          const { encoded, strippedCustomMedia } = encodeScenarioForStaticShare(scenario);
+          const { encoded, strippedCustomMedia } = await encodeScenarioForStaticShare(scenario);
           if (encoded) {
             setStaticFallbackUrl(`${baseAppUrl}#play=${encoded}`);
             setStaticMediaStripped(strippedCustomMedia);
             return;
           }
-          throw new Error(
-            'Live multi-player sessions require the full app server (unavailable on static GitHub Pages when scenarios include large data).'
-          );
+          throw new Error('Could not package this scenario for static link sharing.');
         }
 
         if (!result.ok || !result.data?.code) {
@@ -321,9 +319,19 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
               {/* Left: Scannable QR Code */}
               <div className="md:col-span-5 flex flex-col items-center p-5 rounded-2xl bg-[#F7F5FF] border-2 border-purple-100">
                 {sessionActive || staticFallbackUrl ? (
-                  <div className="p-3 bg-white rounded-2xl border-2 border-purple-200 shadow-sm">
-                    <QRCodeSVG value={joinUrl} size={184} level="M" />
-                  </div>
+                  joinUrl.length <= 2600 ? (
+                    <div className="p-3 bg-white rounded-2xl border-2 border-purple-200 shadow-sm">
+                      <QRCodeSVG value={joinUrl} size={184} level="L" />
+                    </div>
+                  ) : (
+                    <div className="w-[184px] h-[184px] p-4 rounded-2xl bg-white border-2 border-purple-200 flex flex-col items-center justify-center text-center text-[#46178F] text-xs font-bold gap-2">
+                      <span>Play Link Ready</span>
+                      <span className="text-[11px] font-medium text-slate-500">
+                        This scenario is too detailed for a QR code on static hosting—use Copy Link
+                        on the right to share.
+                      </span>
+                    </div>
+                  )
                 ) : (
                   <div className="w-[184px] h-[184px] rounded-2xl bg-slate-200 flex flex-col items-center justify-center text-slate-600 text-xs font-bold gap-2">
                     <Lock className="w-6 h-6" />
@@ -332,7 +340,9 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
                 )}
                 <p className="text-xs font-medium text-slate-500 mt-3 text-center">
                   {staticFallbackUrl
-                    ? 'Scan to play solo on any phone.'
+                    ? joinUrl.length <= 2600
+                      ? 'Scan to play solo on any phone.'
+                      : 'Share the copied link with participants.'
                     : sessionActive
                     ? 'Link expires automatically after the session or when ended.'
                     : 'Create a new PIN below to host another session.'}
