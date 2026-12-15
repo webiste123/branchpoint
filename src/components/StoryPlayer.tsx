@@ -44,16 +44,24 @@ interface BubblePlacement {
 
 function computeSpeechBubblePlacement(
   t: StageCharacterTransform,
-  hasBottomCard: boolean
+  hasBottomCard: boolean,
+  stageAspect: number,
+  isNarrowPortrait: boolean
 ): BubblePlacement {
   const safeX = Math.max(4, Math.min(96, t.x));
-  const charHeight = (42 * t.scale) / 100;
+  const charHeight = Math.min(
+    (42 * t.scale) / 100,
+    ((38 * t.scale) / 100) * Math.max(0.35, stageAspect)
+  );
   const charTop = t.y + charHeight;
-  const minBottom = hasBottomCard ? 22 : 5;
+  const minBottom = hasBottomCard ? 22 : isNarrowPortrait ? 6 : 5;
 
   // Case A: Enough space above character's head
-  if (charTop <= 58) {
-    const bottomPct = Math.max(minBottom, Math.min(55, charTop + 2));
+  if (charTop <= (isNarrowPortrait ? 62 : 58)) {
+    const bottomPct = Math.max(
+      minBottom,
+      Math.min(isNarrowPortrait ? 62 : 55, charTop + 2)
+    );
     return {
       style: {
         left: `${safeX}%`,
@@ -67,8 +75,8 @@ function computeSpeechBubblePlacement(
 
   // Case B: Character placed higher up in background — show bubble below them
   if (t.y >= 34) {
-    const maxTop = hasBottomCard ? 44 : 55;
-    const topPct = Math.max(10, Math.min(maxTop, 100 - t.y + 2));
+    const maxTop = hasBottomCard ? 44 : 56;
+    const topPct = Math.max(8, Math.min(maxTop, 100 - t.y + 2));
     return {
       style: {
         left: `${safeX}%`,
@@ -80,12 +88,28 @@ function computeSpeechBubblePlacement(
     };
   }
 
-  // Case C: Tall/large character spanning lower-to-upper stage — place bubble beside them
+  // Portrait narrow phones: avoid cramped side-by-side placement; anchor neatly near top pointing down
+  if (isNarrowPortrait) {
+    return {
+      style: {
+        left: `${safeX}%`,
+        top: '7%',
+        transform: `translateX(-${safeX}%)`,
+      },
+      arrowSide: 'bottom',
+      arrowPosPct: Math.max(12, Math.min(88, safeX)),
+    };
+  }
+
+  // Case C (wider viewports): Tall/large character spanning lower-to-upper stage — place bubble beside them
   const placeOnRight = safeX < 50;
   const sideX = placeOnRight
     ? Math.min(96, Math.max(58, safeX + 34))
     : Math.max(4, Math.min(42, safeX - 34));
-  const bottomPct = Math.max(minBottom, Math.min(48, Math.max(12, t.y + charHeight * 0.42)));
+  const bottomPct = Math.max(
+    minBottom,
+    Math.min(48, Math.max(12, t.y + charHeight * 0.42))
+  );
 
   return {
     style: {
@@ -137,6 +161,30 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
 
   const [timeLeft, setTimeLeft] = useState<number>(scenario.secondsPerDecision);
   const lastTickRef = useRef<number | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>(() =>
+    typeof window !== 'undefined'
+      ? { width: window.innerWidth, height: window.innerHeight }
+      : { width: 1280, height: 720 }
+  );
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const update = () => {
+      setStageSize({ width: el.clientWidth, height: el.clientHeight });
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const stageAspect =
+    stageSize.height > 0 ? stageSize.width / stageSize.height : 16 / 9;
+  const isNarrowPortrait =
+    stageSize.width > 0 && (stageSize.width < 640 || stageAspect < 0.9);
 
   const currentNode =
     scenario.nodes[currentNodeId] || scenario.nodes[initialStartId];
@@ -383,7 +431,10 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
   const certificateEnabled = scenario.certificate?.enabled !== false;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950 flex flex-col overflow-hidden select-none">
+    <div
+      ref={stageRef}
+      className="fixed inset-0 h-dvh z-50 bg-slate-950 flex flex-col overflow-hidden select-none"
+    >
       {/* Full-Screen Configurable Background Layer */}
       <div className={`absolute inset-0 bg-gradient-to-br ${backdrop.fallbackGradient} overflow-hidden`}>
         <img
@@ -403,7 +454,7 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
 
       {/* Minimal Top Bar: Exit button ONLY when facilitator is testing */}
       {!isGuestSession && (
-        <div className="relative z-30 flex items-center justify-end px-5 sm:px-8 pt-4">
+        <div className="relative z-30 flex items-center justify-end px-4 sm:px-8 pt-3 sm:pt-4">
           <button
             type="button"
             onClick={onExit}
@@ -416,7 +467,10 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
       )}
 
       {/* Positioned Characters Layer on Scene Background */}
-      <div className="absolute inset-0 z-10 pointer-events-none overflow-hidden">
+      <div
+        style={{ containerType: 'size' }}
+        className="absolute inset-0 z-10 pointer-events-none overflow-hidden"
+      >
         {currentNode.includePlayerOnStage !== false &&
           (() => {
             const playerTransform = getCharacterStageTransform(currentNode, 'player');
@@ -426,7 +480,7 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
                 style={{
                   left: `${playerTransform.x}%`,
                   bottom: `${playerTransform.y}%`,
-                  height: `${(42 * playerTransform.scale) / 100}%`,
+                  height: `min(${(42 * playerTransform.scale) / 100}cqh, ${(38 * playerTransform.scale) / 100}cqw)`,
                   aspectRatio: '220 / 270',
                   transform: 'translateX(-50%)',
                   zIndex: playerSpeaking ? 20 : 10,
@@ -441,8 +495,8 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
                   className="w-full h-full"
                   alt={effectivePlayer.name}
                 />
-                <div className="absolute bottom-1 left-1/2 -translate-x-1/2 px-3 py-1 rounded-xl bg-[#2B1811]/85 backdrop-blur-sm border border-[#E99F7F]/50 text-center shadow-lg whitespace-nowrap">
-                  <div className="text-xs font-bold text-white font-display tracking-wide">
+                <div className="absolute bottom-1 left-1/2 -translate-x-1/2 px-2 py-0.5 sm:px-3 sm:py-1 rounded-lg sm:rounded-xl bg-[#2B1811]/85 backdrop-blur-sm border border-[#E99F7F]/50 text-center shadow-lg whitespace-nowrap max-w-[130%] truncate">
+                  <div className="text-[10px] sm:text-xs font-bold text-white font-display tracking-wide truncate">
                     {effectivePlayer.name || 'Player'}
                   </div>
                 </div>
@@ -460,7 +514,7 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
               style={{
                 left: `${npcTransform.x}%`,
                 bottom: `${npcTransform.y}%`,
-                height: `${(42 * npcTransform.scale) / 100}%`,
+                height: `min(${(42 * npcTransform.scale) / 100}cqh, ${(38 * npcTransform.scale) / 100}cqw)`,
                 aspectRatio: '220 / 270',
                 transform: 'translateX(-50%)',
                 zIndex: npcSpeaking ? 20 : 10,
@@ -481,8 +535,8 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
                 className="w-full h-full"
                 alt={npc.name}
               />
-              <div className="absolute bottom-1 left-1/2 -translate-x-1/2 px-3 py-1 rounded-xl bg-slate-950/75 backdrop-blur-sm border border-white/20 text-center shadow-lg whitespace-nowrap">
-                <div className="text-xs font-bold text-white font-display tracking-wide">
+              <div className="absolute bottom-1 left-1/2 -translate-x-1/2 px-2 py-0.5 sm:px-3 sm:py-1 rounded-lg sm:rounded-xl bg-slate-950/75 backdrop-blur-sm border border-white/20 text-center shadow-lg whitespace-nowrap max-w-[130%] truncate">
+                <div className="text-[10px] sm:text-xs font-bold text-white font-display tracking-wide truncate">
                   {npc.name}
                 </div>
               </div>
@@ -510,7 +564,12 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
               isDialogueFinished &&
               !hasChoices &&
               !selectedChoiceResult);
-          const placement = computeSpeechBubblePlacement(speakerTransform, hasBottomCard);
+          const placement = computeSpeechBubblePlacement(
+            speakerTransform,
+            hasBottomCard,
+            stageAspect,
+            isNarrowPortrait
+          );
 
           return (
             <div className="absolute inset-0 z-[25] pointer-events-none px-4 sm:px-10 py-4">
@@ -522,9 +581,9 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
                       : handleAdvanceDialogue
                   }
                   style={placement.style}
-                  className="pointer-events-auto absolute w-[min(100%,26rem)] bg-white text-slate-900 rounded-3xl px-5 py-4 sm:px-6 shadow-2xl border-2 border-[#E99F7F]/45 cursor-pointer"
+                  className="pointer-events-auto absolute w-[min(100%,24rem)] sm:w-[min(100%,26rem)] bg-white text-slate-900 rounded-2xl sm:rounded-3xl px-4 py-3 sm:px-6 sm:py-4 shadow-2xl border-2 border-[#E99F7F]/45 cursor-pointer"
                 >
-                  <div className="max-h-[34vh] overflow-y-auto">
+                  <div className="max-h-[32dvh] overflow-y-auto">
                     <p
                       dir="auto"
                       className="text-sm sm:text-base leading-relaxed text-slate-900 font-semibold"
@@ -580,7 +639,7 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
         })()}
 
       {/* Main Theatrical Stage Area (Narrator & Ending Cards) */}
-      <div className="relative z-20 flex-1 flex flex-col justify-end px-4 sm:px-10 pb-6 sm:pb-8 max-w-7xl w-full mx-auto pointer-events-none">
+      <div className="relative z-20 flex-1 flex flex-col justify-end px-4 sm:px-10 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-8 max-w-7xl w-full mx-auto pointer-events-none">
 
         {/* Narrator Caption Bar */}
         {activeSpeakerType === 'narrator' &&
@@ -665,18 +724,18 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
           )}
       </div>
 
-      {/* KAHOOT-VIBE TRANSLUCENT DECISION POPUP WITH UNIFIED COLOR & SHAPE */}
+      {/* KAHOOT-VIBE TRANSLUCENT DECISION POPUP WITH WHITE CHOICE CARDS */}
       {showDecisionPopup && currentNode.choices && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center p-4 sm:p-6 bg-[#1E110C]/55 backdrop-blur-[3px]">
-          <div className="w-full max-w-2xl bg-[#2B1811]/92 backdrop-blur-md border-2 border-[#E99F7F]/40 rounded-3xl p-6 sm:p-7 shadow-2xl text-white space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-xl sm:text-2xl font-bold text-white font-display">
+        <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-6 bg-[#1E110C]/55 backdrop-blur-[3px]">
+          <div className="w-full max-w-2xl max-h-[88dvh] overflow-y-auto bg-[#2B1811]/92 backdrop-blur-md border-2 border-[#E99F7F]/40 rounded-2xl sm:rounded-3xl p-4 sm:p-7 shadow-2xl text-white space-y-3.5 sm:space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <h2 className="text-lg sm:text-2xl font-bold text-white font-display">
                 What do you say next?
               </h2>
 
               {scenario.timed && (
                 <div
-                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl border-2 text-sm font-mono font-bold tabular-nums ${
+                  className={`flex items-center gap-2 px-3 py-1 sm:px-3.5 sm:py-1.5 rounded-xl border-2 text-xs sm:text-sm font-mono font-bold tabular-nums ${
                     timeLeft <= 5
                       ? 'bg-[#E21B3C] border-white/60 text-white animate-pulse'
                       : timeLeft <= 10
@@ -705,7 +764,7 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-1 gap-3 pt-1">
+            <div className="grid grid-cols-1 gap-2.5 sm:gap-3 pt-1">
               {currentNode.choices.map((choice, idx) => {
                 const badgeLabel = CHOICE_BADGE_LABELS[idx] || String(idx + 1);
                 return (
@@ -713,10 +772,10 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
                     key={choice.id}
                     type="button"
                     onClick={() => handleSelectChoice(choice, false)}
-                    className="w-full text-left p-4 rounded-2xl border-b-4 bg-white hover:bg-slate-50 border-slate-300 text-slate-900 transition-all active:border-b-0 active:translate-y-0.5 shadow-lg"
+                    className="w-full text-left p-3 sm:p-4 rounded-xl sm:rounded-2xl border-b-4 bg-white hover:bg-slate-50 border-slate-300 text-slate-900 transition-all active:border-b-0 active:translate-y-0.5 shadow-lg"
                   >
-                    <div className="flex items-center gap-3.5">
-                      <span className="w-9 h-9 rounded-xl bg-slate-100 text-slate-800 font-display text-sm font-bold flex items-center justify-center shrink-0">
+                    <div className="flex items-center gap-3 sm:gap-3.5">
+                      <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-slate-100 text-slate-800 font-display text-xs sm:text-sm font-bold flex items-center justify-center shrink-0">
                         {badgeLabel}
                       </span>
                       <div className="min-w-0 flex-1">

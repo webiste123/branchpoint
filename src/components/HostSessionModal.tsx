@@ -580,12 +580,12 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
                       type="text"
                       readOnly
                       value={joinUrl}
-                      className="flex-1 px-3 py-2 text-xs font-mono text-slate-700 bg-[#FFF9F6] border-2 border-[#F2D5C7] rounded-xl"
+                      className="flex-1 min-w-0 px-3 py-2 text-xs font-mono text-slate-700 bg-[#FFF9F6] border-2 border-[#F2D5C7] rounded-xl"
                     />
                     <button
                       type="button"
                       onClick={handleCopyLink}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold text-[#23140E] bg-[#E99F7F] border-b-2 border-[#C46F4D] rounded-xl hover:bg-[#E08C69] whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-extrabold text-[#23140E] bg-[#E99F7F] border-b-2 border-[#C46F4D] rounded-xl hover:bg-[#E08C69] whitespace-nowrap shrink-0"
                     >
                       {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                       {copied ? 'Copied!' : 'Copy'}
