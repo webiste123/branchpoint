@@ -6,61 +6,121 @@ export interface SafeJsonResult<T = any> {
   data: T | null;
   error?: string;
   isHtmlFallback?: boolean;
+  isTimeout?: boolean;
+  isNetworkError?: boolean;
+  isAborted?: boolean;
+}
+
+export interface SafeFetchOptions extends RequestInit {
+  timeoutMs?: number;
 }
 
 /**
- * Safely parses JSON responses and prevents crashes like
+ * Safely parses JSON responses with a connection timeout and prevents crashes like
  * "Unexpected token '<', \"<html> <he\"... is not valid JSON"
  * when static hosting (e.g. GitHub Pages) or an auth/proxy redirect returns HTML.
  */
 export async function safeFetchJson<T = any>(
   input: RequestInfo | URL,
-  init?: RequestInit
+  init: SafeFetchOptions = {}
 ): Promise<SafeJsonResult<T>> {
-  const res = await fetch(input, init);
-  const rawText = await res.text();
-  const trimmed = rawText.trim();
-  const contentType = res.headers.get('content-type') || '';
+  const { timeoutMs = 12000, signal: externalSignal, ...fetchInit } = init;
+  const controller = new AbortController();
+  let timedOut = false;
 
-  const looksLikeHtml =
-    trimmed.startsWith('<') ||
-    contentType.toLowerCase().includes('text/html');
-
-  if (looksLikeHtml) {
-    return {
-      ok: false,
-      status: res.status,
-      data: null,
-      isHtmlFallback: true,
-      error:
-        'Live hosting API is unavailable on this static host (the server returned an HTML page instead of JSON).',
-    };
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      return { ok: false, status: 0, data: null, isAborted: true, error: 'Request cancelled.' };
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
   }
 
-  if (!trimmed) {
-    return {
-      ok: res.ok,
-      status: res.status,
-      data: null,
-      error: res.ok ? undefined : `Request failed (${res.status})`,
-    };
-  }
+  const timerId =
+    timeoutMs > 0
+      ? globalThis.setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
 
   try {
-    const parsed = JSON.parse(trimmed) as T & { error?: string };
-    return {
-      ok: res.ok,
-      status: res.status,
-      data: parsed,
-      error: res.ok ? undefined : parsed?.error || `Request failed (${res.status})`,
-    };
-  } catch {
+    const res = await fetch(input, { ...fetchInit, signal: controller.signal });
+    const rawText = await res.text();
+    const trimmed = rawText.trim();
+    const contentType = res.headers.get('content-type') || '';
+
+    const looksLikeHtml =
+      trimmed.startsWith('<') ||
+      contentType.toLowerCase().includes('text/html');
+
+    if (looksLikeHtml) {
+      return {
+        ok: false,
+        status: res.status,
+        data: null,
+        isHtmlFallback: true,
+        error:
+          'Live hosting API is unavailable on this static host (the server returned an HTML page instead of JSON).',
+      };
+    }
+
+    if (!trimmed) {
+      return {
+        ok: res.ok,
+        status: res.status,
+        data: null,
+        error: res.ok ? undefined : `Request failed (${res.status})`,
+      };
+    }
+
+    try {
+      const parsed = JSON.parse(trimmed) as T & { error?: string };
+      return {
+        ok: res.ok,
+        status: res.status,
+        data: parsed,
+        error: res.ok ? undefined : parsed?.error || `Request failed (${res.status})`,
+      };
+    } catch {
+      return {
+        ok: false,
+        status: res.status,
+        data: null,
+        error: `Invalid response from server (${res.status}).`,
+      };
+    }
+  } catch (err: any) {
+    if (timedOut) {
+      return {
+        ok: false,
+        status: 408,
+        data: null,
+        isTimeout: true,
+        error: 'Connection to the game server timed out.',
+      };
+    }
+    if (err?.name === 'AbortError' || externalSignal?.aborted) {
+      return {
+        ok: false,
+        status: 0,
+        data: null,
+        isAborted: true,
+        error: 'Request cancelled.',
+      };
+    }
     return {
       ok: false,
-      status: res.status,
+      status: 0,
       data: null,
-      error: `Invalid response from server (${res.status}).`,
+      isNetworkError: true,
+      error: err?.message || 'Unable to reach the game server.',
     };
+  } finally {
+    if (timerId !== null) globalThis.clearTimeout(timerId);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
   }
 }
 
@@ -83,29 +143,39 @@ function base64UrlToBytes(str: string): Uint8Array {
   return bytes;
 }
 
-async function compressDeflateRaw(bytes: Uint8Array): Promise<Uint8Array | null> {
-  if (typeof CompressionStream === 'undefined') return null;
+async function runWithTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
   try {
-    const cs = new CompressionStream('deflate-raw');
-    const writer = cs.writable.getWriter();
-    await writer.write(new Uint8Array(bytes));
-    await writer.close();
-    const buffer = await new Response(cs.readable).arrayBuffer();
-    return new Uint8Array(buffer);
+    return await Promise.race([
+      promise,
+      new Promise<null>((resolve) => {
+        timer = globalThis.setTimeout(() => resolve(null), ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== null) globalThis.clearTimeout(timer);
+  }
+}
+
+async function compressDeflateRaw(bytes: Uint8Array): Promise<Uint8Array | null> {
+  if (typeof CompressionStream === 'undefined' || typeof Blob === 'undefined') return null;
+  try {
+    const copy = new Uint8Array(bytes);
+    const stream = new Blob([copy]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    const buffer = await runWithTimeout(new Response(stream).arrayBuffer(), 2500);
+    return buffer ? new Uint8Array(buffer) : null;
   } catch {
     return null;
   }
 }
 
 async function decompressDeflateRaw(bytes: Uint8Array): Promise<Uint8Array | null> {
-  if (typeof DecompressionStream === 'undefined') return null;
+  if (typeof DecompressionStream === 'undefined' || typeof Blob === 'undefined') return null;
   try {
-    const ds = new DecompressionStream('deflate-raw');
-    const writer = ds.writable.getWriter();
-    await writer.write(new Uint8Array(bytes));
-    await writer.close();
-    const buffer = await new Response(ds.readable).arrayBuffer();
-    return new Uint8Array(buffer);
+    const copy = new Uint8Array(bytes);
+    const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    const buffer = await runWithTimeout(new Response(stream).arrayBuffer(), 2500);
+    return buffer ? new Uint8Array(buffer) : null;
   } catch {
     return null;
   }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   X,
@@ -19,6 +19,31 @@ import {
 } from 'lucide-react';
 import type { Scenario, ParticipantResult, StoryNode } from '../types/scenario';
 import { safeFetchJson, encodeScenarioForStaticShare } from '../utils/api';
+
+class QrErrorBoundary extends React.Component<
+  { fallback: React.ReactNode; children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { fallback: React.ReactNode; children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) return this.props.fallback;
+    return this.props.children;
+  }
+}
+
+function getUtf8ByteLength(text: string): number {
+  try {
+    return new TextEncoder().encode(text).length;
+  } catch {
+    return text.length * 2;
+  }
+}
 
 const HOST_SESSIONS_KEY = 'branchpoint_host_sessions_v1';
 
@@ -72,10 +97,15 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [staticFallbackUrl, setStaticFallbackUrl] = useState<string | null>(null);
+  const [fallbackReason, setFallbackReason] = useState<'static' | 'timeout' | 'unreachable' | null>(null);
   const [staticMediaStripped, setStaticMediaStripped] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
   const [liveTab, setLiveTab] = useState<'questions' | 'participants'>('questions');
   const [expandedParticipantIds, setExpandedParticipantIds] = useState<Record<string, boolean>>({});
+
+  const requestIdRef = useRef(0);
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const pollInFlightRef = useRef(false);
 
   const isPrivatePreviewUrl =
     typeof window !== 'undefined' && window.location.hostname.startsWith('ais-dev-');
@@ -85,11 +115,37 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
       ? `${window.location.origin}${window.location.pathname}`
       : '';
 
+  const activateOfflineFallback = useCallback(
+    async (reason: 'static' | 'timeout' | 'unreachable'): Promise<boolean> => {
+      const { encoded, strippedCustomMedia } = await encodeScenarioForStaticShare(scenario);
+      if (!encoded) return false;
+      setCode(null);
+      setStaticFallbackUrl(`${baseAppUrl}#play=${encoded}`);
+      setFallbackReason(reason);
+      setStaticMediaStripped(strippedCustomMedia);
+      setError(null);
+      return true;
+    },
+    [scenario, baseAppUrl]
+  );
+
   const createOrReuseSession = useCallback(
     async (forceNew = false) => {
+      if (activeAbortRef.current) {
+        activeAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      activeAbortRef.current = controller;
+      const currentReqId = ++requestIdRef.current;
+
       setLoading(true);
       setError(null);
       setStaticFallbackUrl(null);
+      setFallbackReason(null);
+      if (forceNew) {
+        setCode(null);
+      }
+
       try {
         const savedCode = forceNew ? undefined : getStoredHostCode(scenario.id);
         const result = await safeFetchJson<{
@@ -99,17 +155,33 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ scenario, code: savedCode, forceNew }),
+          signal: controller.signal,
+          timeoutMs: 8000,
         });
 
-        if (result.isHtmlFallback) {
-          // Hosted on a static server (e.g. GitHub Pages) where /api/sessions is unavailable
-          const { encoded, strippedCustomMedia } = await encodeScenarioForStaticShare(scenario);
-          if (encoded) {
-            setStaticFallbackUrl(`${baseAppUrl}#play=${encoded}`);
-            setStaticMediaStripped(strippedCustomMedia);
-            return;
-          }
-          throw new Error('Could not package this scenario for static link sharing.');
+        if (requestIdRef.current !== currentReqId || result.isAborted) {
+          return;
+        }
+
+        const shouldFallback =
+          result.isHtmlFallback ||
+          result.isTimeout ||
+          result.isNetworkError ||
+          result.status >= 500 ||
+          result.status === 413;
+
+        if (shouldFallback) {
+          const reason = result.isHtmlFallback
+            ? 'static'
+            : result.isTimeout
+            ? 'timeout'
+            : 'unreachable';
+          const ok = await activateOfflineFallback(reason);
+          if (requestIdRef.current !== currentReqId) return;
+          if (ok) return;
+          throw new Error(
+            result.error || 'Could not reach live server or package this scenario for offline sharing.'
+          );
         }
 
         if (!result.ok || !result.data?.code) {
@@ -121,26 +193,38 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
         setParticipants(result.data.session?.participants || []);
         setSessionActive(result.data.session?.isActive !== false);
       } catch (err: any) {
-        setError(err?.message || 'Unable to host session.');
+        if (requestIdRef.current !== currentReqId || controller.signal.aborted) {
+          return;
+        }
+        setError(err?.message || 'Unable to generate Game PIN and QR code.');
       } finally {
-        setLoading(false);
+        if (requestIdRef.current === currentReqId) {
+          setLoading(false);
+        }
       }
     },
-    [scenario, baseAppUrl]
+    [scenario, activateOfflineFallback]
   );
 
   useEffect(() => {
     createOrReuseSession(false);
+    return () => {
+      if (activeAbortRef.current) {
+        activeAbortRef.current.abort();
+      }
+    };
   }, [createOrReuseSession]);
 
   const fetchResults = useCallback(async () => {
-    if (!code) return;
+    if (!code || pollInFlightRef.current) return;
+    pollInFlightRef.current = true;
     try {
       const result = await safeFetchJson<{
         participants: ParticipantResult[];
         isActive?: boolean;
       }>(`/api/sessions/${code}/results?t=${Date.now()}`, {
         cache: 'no-store',
+        timeoutMs: 5000,
       });
       if (result.ok && result.data) {
         setParticipants(result.data.participants || []);
@@ -148,7 +232,11 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
           setSessionActive(result.data.isActive);
         }
       }
-    } catch {}
+    } catch {
+      // Resilient polling skips transient timeouts without breaking UI
+    } finally {
+      pollInFlightRef.current = false;
+    }
   }, [code]);
 
   // Real-time WebSocket subscription + resilient fallback polling
@@ -289,17 +377,36 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
           )}
 
           {staticFallbackUrl && (
-            <div className="p-3.5 rounded-2xl bg-purple-50 border-2 border-purple-200 text-xs text-[#46178F] flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <div>
-                <span className="font-bold">Static Hosting Detected:</span> Your current host does
-                not run a live backend API, so a self-contained solo-play QR link was generated
-                instead
-                {staticMediaStripped
-                  ? ' (uploaded images were omitted to fit the QR code).'
-                  : '.'}{' '}
-                To see participants&apos; answers live, host from the active app server.
+            <div className="p-3.5 rounded-2xl bg-purple-50 border-2 border-purple-200 text-xs text-[#46178F] flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 flex-1 min-w-[220px]">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold">
+                    {fallbackReason === 'timeout'
+                      ? 'Live Server Timed Out:'
+                      : fallbackReason === 'unreachable'
+                      ? 'Live Server Unreachable:'
+                      : 'Static Hosting Mode:'}
+                  </span>{' '}
+                  {fallbackReason === 'static'
+                    ? 'Your current host does not run a live backend API, so a self-contained solo-play QR/link was generated instead'
+                    : 'Could not reach the live game server in time, so an offline solo-play QR/link was generated instead'}
+                  {staticMediaStripped
+                    ? ' (uploaded images were omitted to fit the link).'
+                    : '.'}{' '}
+                  To see participants&apos; answers live, host from the active app server.
+                </div>
               </div>
+              {fallbackReason !== 'static' && (
+                <button
+                  type="button"
+                  onClick={() => createOrReuseSession(false)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-extrabold text-white bg-[#46178F] rounded-xl hover:bg-[#5c23b5] shrink-0"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Retry Live Server
+                </button>
+              )}
             </div>
           )}
 
@@ -309,20 +416,67 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
               <p className="text-sm font-semibold text-slate-600">
                 Preparing QR code & live Game PIN...
               </p>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (activeAbortRef.current) activeAbortRef.current.abort();
+                  requestIdRef.current++;
+                  const ok = await activateOfflineFallback('unreachable');
+                  setLoading(false);
+                  if (!ok) setError('Could not package this scenario for offline sharing.');
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-[#46178F] bg-purple-50 border border-purple-200 rounded-xl hover:bg-purple-100"
+              >
+                Use Offline Share Link Now
+              </button>
             </div>
           ) : error ? (
-            <div className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-200 text-sm font-semibold text-rose-800">
-              {error}
+            <div className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-200 text-sm font-semibold text-rose-800 flex flex-wrap items-center justify-between gap-3">
+              <span>{error}</span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => createOrReuseSession(false)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-extrabold text-white bg-[#46178F] rounded-xl hover:bg-[#5c23b5]"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setLoading(true);
+                    const ok = await activateOfflineFallback('unreachable');
+                    setLoading(false);
+                    if (!ok) setError('Could not package this scenario for offline sharing.');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-[#46178F] bg-white border border-purple-200 rounded-xl hover:bg-purple-50"
+                >
+                  Offline Link
+                </button>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
               {/* Left: Scannable QR Code */}
               <div className="md:col-span-5 flex flex-col items-center p-5 rounded-2xl bg-[#F7F5FF] border-2 border-purple-100">
                 {sessionActive || staticFallbackUrl ? (
-                  joinUrl.length <= 2600 ? (
-                    <div className="p-3 bg-white rounded-2xl border-2 border-purple-200 shadow-sm">
-                      <QRCodeSVG value={joinUrl} size={184} level="L" />
-                    </div>
+                  joinUrl && getUtf8ByteLength(joinUrl) <= 2400 ? (
+                    <QrErrorBoundary
+                      key={joinUrl}
+                      fallback={
+                        <div className="w-[184px] h-[184px] p-4 rounded-2xl bg-white border-2 border-purple-200 flex flex-col items-center justify-center text-center text-[#46178F] text-xs font-bold gap-2">
+                          <span>Play Link Ready</span>
+                          <span className="text-[11px] font-medium text-slate-500">
+                            Use Copy Link on the right to share this scenario.
+                          </span>
+                        </div>
+                      }
+                    >
+                      <div className="p-3 bg-white rounded-2xl border-2 border-purple-200 shadow-sm">
+                        <QRCodeSVG value={joinUrl} size={184} level="L" />
+                      </div>
+                    </QrErrorBoundary>
                   ) : (
                     <div className="w-[184px] h-[184px] p-4 rounded-2xl bg-white border-2 border-purple-200 flex flex-col items-center justify-center text-center text-[#46178F] text-xs font-bold gap-2">
                       <span>Play Link Ready</span>
@@ -340,7 +494,7 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
                 )}
                 <p className="text-xs font-medium text-slate-500 mt-3 text-center">
                   {staticFallbackUrl
-                    ? joinUrl.length <= 2600
+                    ? getUtf8ByteLength(joinUrl) <= 2400
                       ? 'Scan to play solo on any phone.'
                       : 'Share the copied link with participants.'
                     : sessionActive

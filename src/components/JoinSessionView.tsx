@@ -84,6 +84,7 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
         session?: { scenario: Scenario };
       }>(`/api/sessions/${clean}?t=${Date.now()}`, {
         cache: 'no-store',
+        timeoutMs: 8000,
       });
 
       if (result.status === 410 || result.data?.expired) {
@@ -168,6 +169,7 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          timeoutMs: 8000,
           body: JSON.stringify({
             playerName: finalProfile.name,
             playerRole: finalProfile.role || '',

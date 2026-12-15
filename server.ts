@@ -88,19 +88,32 @@ function loadSessionsFromDisk() {
   }
 }
 
+let persistQueue: Promise<void> = Promise.resolve();
+
 function saveSessionsToDisk() {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+  const now = Date.now();
+  const cutoff = now - 24 * 60 * 60 * 1000;
+  const obj: Record<string, HostedSession> = {};
+  sessionsMap.forEach((val, key) => {
+    const exp = val.expiresAt ? new Date(val.expiresAt).getTime() : now;
+    if (exp < cutoff && val.isActive === false) {
+      sessionsMap.delete(key);
+      return;
     }
-    const obj: Record<string, HostedSession> = {};
-    sessionsMap.forEach((val, key) => {
-      obj[key] = val;
+    obj[key] = val;
+  });
+
+  const serialized = JSON.stringify(obj);
+  persistQueue = persistQueue
+    .then(async () => {
+      if (!fs.existsSync(DATA_DIR)) {
+        await fs.promises.mkdir(DATA_DIR, { recursive: true });
+      }
+      await fs.promises.writeFile(SESSIONS_FILE, serialized, 'utf-8');
+    })
+    .catch((err) => {
+      console.warn('Could not persist sessions:', err);
     });
-    fs.writeFileSync(SESSIONS_FILE, JSON.stringify(obj), 'utf-8');
-  } catch (err) {
-    console.warn('Could not persist sessions:', err);
-  }
 }
 
 function generateSessionCode(): string {
