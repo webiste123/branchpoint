@@ -713,14 +713,14 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
                     key={choice.id}
                     type="button"
                     onClick={() => handleSelectChoice(choice, false)}
-                    className="w-full text-left p-4 rounded-2xl border-b-4 bg-[#E99F7F] hover:bg-[#E08C69] border-[#C46F4D] text-[#23140E] transition-all active:border-b-0 active:translate-y-0.5 shadow-lg"
+                    className="w-full text-left p-4 rounded-2xl border-b-4 bg-white hover:bg-slate-50 border-slate-300 text-slate-900 transition-all active:border-b-0 active:translate-y-0.5 shadow-lg"
                   >
                     <div className="flex items-center gap-3.5">
-                      <span className="w-9 h-9 rounded-xl bg-[#23140E]/12 text-[#23140E] font-display text-sm font-bold flex items-center justify-center shrink-0">
+                      <span className="w-9 h-9 rounded-xl bg-slate-100 text-slate-800 font-display text-sm font-bold flex items-center justify-center shrink-0">
                         {badgeLabel}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div dir="auto" className="text-sm sm:text-base font-extrabold text-[#23140E] leading-snug">
+                        <div dir="auto" className="text-sm sm:text-base font-extrabold text-slate-900 leading-snug">
                           “{choice.label || `Option ${idx + 1}`}”
                         </div>
                       </div>
