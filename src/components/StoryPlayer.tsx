@@ -12,6 +12,7 @@ import type {
   DecisionRecord,
   CompletedRun,
   Expression,
+  StageCharacterTransform,
 } from '../types/scenario';
 import { getCharacterStageTransform } from '../types/scenario';
 import { BACKDROPS } from '../data/backdrops';
@@ -34,6 +35,68 @@ interface StoryPlayerProps {
 }
 
 const CHOICE_BADGE_LABELS = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+interface BubblePlacement {
+  style: React.CSSProperties;
+  arrowSide: 'bottom' | 'top' | 'left' | 'right';
+  arrowPosPct: number;
+}
+
+function computeSpeechBubblePlacement(
+  t: StageCharacterTransform,
+  hasBottomCard: boolean
+): BubblePlacement {
+  const safeX = Math.max(4, Math.min(96, t.x));
+  const charHeight = (42 * t.scale) / 100;
+  const charTop = t.y + charHeight;
+  const minBottom = hasBottomCard ? 22 : 5;
+
+  // Case A: Enough space above character's head
+  if (charTop <= 58) {
+    const bottomPct = Math.max(minBottom, Math.min(55, charTop + 2));
+    return {
+      style: {
+        left: `${safeX}%`,
+        bottom: `${bottomPct}%`,
+        transform: `translateX(-${safeX}%)`,
+      },
+      arrowSide: 'bottom',
+      arrowPosPct: Math.max(12, Math.min(88, safeX)),
+    };
+  }
+
+  // Case B: Character placed higher up in background — show bubble below them
+  if (t.y >= 34) {
+    const maxTop = hasBottomCard ? 44 : 55;
+    const topPct = Math.max(10, Math.min(maxTop, 100 - t.y + 2));
+    return {
+      style: {
+        left: `${safeX}%`,
+        top: `${topPct}%`,
+        transform: `translateX(-${safeX}%)`,
+      },
+      arrowSide: 'top',
+      arrowPosPct: Math.max(12, Math.min(88, safeX)),
+    };
+  }
+
+  // Case C: Tall/large character spanning lower-to-upper stage — place bubble beside them
+  const placeOnRight = safeX < 50;
+  const sideX = placeOnRight
+    ? Math.min(96, Math.max(58, safeX + 34))
+    : Math.max(4, Math.min(42, safeX - 34));
+  const bottomPct = Math.max(minBottom, Math.min(48, Math.max(12, t.y + charHeight * 0.42)));
+
+  return {
+    style: {
+      left: `${sideX}%`,
+      bottom: `${bottomPct}%`,
+      transform: `translateX(-${sideX}%)`,
+    },
+    arrowSide: placeOnRight ? 'left' : 'right',
+    arrowPosPct: 50,
+  };
+}
 
 export const StoryPlayer: React.FC<StoryPlayerProps> = ({
   scenario,
@@ -428,83 +491,96 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
         })}
       </div>
 
-      {/* Main Theatrical Stage Area (Dialogue, Narrator & Ending Cards) */}
-      <div className="relative z-20 flex-1 flex flex-col justify-end px-4 sm:px-10 pb-6 sm:pb-8 max-w-7xl w-full mx-auto">
-        {/* Clean Speech Bubbles Row (NO name or title inside bubbles) */}
-        <div
-          className={`grid grid-cols-1 md:grid-cols-12 gap-4 items-end ${
-            (currentNode.isEnding && isDialogueFinished && !selectedChoiceResult) ||
-            (!currentNode.isEnding && isDialogueFinished && !hasChoices && !selectedChoiceResult)
-              ? 'mb-4'
-              : 'mb-[30vh] sm:mb-[36vh]'
-          }`}
-        >
-          {/* Left: Player Speech Bubble */}
-          <div className="md:col-span-6 flex justify-start">
-            {playerBubbleText && !showDecisionPopup && (
-              <div
-                onClick={selectedChoiceResult ? handleAdvanceNextNode : handleAdvanceDialogue}
-                className="relative max-w-md bg-white text-slate-900 rounded-3xl px-6 py-4 shadow-2xl border-2 border-[#E99F7F]/45 cursor-pointer"
-              >
-                <p dir="auto" className="text-sm sm:text-base leading-relaxed text-slate-900 font-semibold">
-                  “{playerBubbleText}”
-                </p>
+      {/* Dynamic Stage Speech Bubble Layer (tracks speaker position & stays within viewport) */}
+      {!showDecisionPopup &&
+        (playerBubbleText || npcBubbleText) &&
+        (() => {
+          const isPlayerBubble = Boolean(playerBubbleText);
+          const bubbleText = playerBubbleText || npcBubbleText || '';
+          const speakerKey = isPlayerBubble
+            ? 'player'
+            : currentBeat?.speakerId || stageNpcs[0]?.id || 'npc_fallback';
+          const speakerTransform =
+            speakerKey === 'player' || stageNpcs.some((n) => n.id === speakerKey)
+              ? getCharacterStageTransform(currentNode, speakerKey)
+              : { x: 80, y: 6, scale: 100 };
+          const hasBottomCard =
+            (Boolean(currentNode.isEnding) && isDialogueFinished && !selectedChoiceResult) ||
+            (!currentNode.isEnding &&
+              isDialogueFinished &&
+              !hasChoices &&
+              !selectedChoiceResult);
+          const placement = computeSpeechBubblePlacement(speakerTransform, hasBottomCard);
 
-                <div className="mt-2.5 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (selectedChoiceResult) {
-                        handleAdvanceNextNode();
-                      } else {
-                        handleAdvanceDialogue();
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-[#E99F7F] text-[#23140E] border-b-2 border-[#C46F4D] text-xs font-extrabold hover:bg-[#E08C69] transition-colors"
-                  >
-                    {!selectedChoiceResult && isDialogueFinished && hasChoices
-                      ? 'Respond'
-                      : 'Continue'}
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
+          return (
+            <div className="absolute inset-0 z-[25] pointer-events-none px-4 sm:px-10 py-4">
+              <div className="relative w-full h-full">
+                <div
+                  onClick={
+                    isPlayerBubble && selectedChoiceResult
+                      ? handleAdvanceNextNode
+                      : handleAdvanceDialogue
+                  }
+                  style={placement.style}
+                  className="pointer-events-auto absolute w-[min(100%,26rem)] bg-white text-slate-900 rounded-3xl px-5 py-4 sm:px-6 shadow-2xl border-2 border-[#E99F7F]/45 cursor-pointer"
+                >
+                  <div className="max-h-[34vh] overflow-y-auto">
+                    <p
+                      dir="auto"
+                      className="text-sm sm:text-base leading-relaxed text-slate-900 font-semibold"
+                    >
+                      “{bubbleText}”
+                    </p>
+                  </div>
+
+                  <div className="mt-2.5 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (isPlayerBubble && selectedChoiceResult) {
+                          handleAdvanceNextNode();
+                        } else {
+                          handleAdvanceDialogue();
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-[#E99F7F] text-[#23140E] border-b-2 border-[#C46F4D] text-xs font-extrabold hover:bg-[#E08C69] transition-colors"
+                    >
+                      {!(isPlayerBubble && selectedChoiceResult) &&
+                      isDialogueFinished &&
+                      hasChoices
+                        ? 'Respond'
+                        : 'Continue'}
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {placement.arrowSide === 'bottom' && (
+                    <div
+                      style={{ left: `${placement.arrowPosPct}%` }}
+                      className="absolute -bottom-2.5 -translate-x-1/2 w-5 h-5 bg-white border-r-2 border-b-2 border-[#E99F7F]/45 rotate-45"
+                    />
+                  )}
+                  {placement.arrowSide === 'top' && (
+                    <div
+                      style={{ left: `${placement.arrowPosPct}%` }}
+                      className="absolute -top-2.5 -translate-x-1/2 w-5 h-5 bg-white border-l-2 border-t-2 border-[#E99F7F]/45 rotate-45"
+                    />
+                  )}
+                  {placement.arrowSide === 'left' && (
+                    <div className="hidden sm:block absolute -left-2.5 top-1/2 -translate-y-1/2 w-5 h-5 bg-white border-l-2 border-b-2 border-[#E99F7F]/45 rotate-45" />
+                  )}
+                  {placement.arrowSide === 'right' && (
+                    <div className="hidden sm:block absolute -right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 bg-white border-r-2 border-t-2 border-[#E99F7F]/45 rotate-45" />
+                  )}
                 </div>
-
-                <div className="hidden sm:block absolute -bottom-2.5 left-12 w-5 h-5 bg-white border-r-2 border-b-2 border-[#E99F7F]/45 rotate-45" />
               </div>
-            )}
-          </div>
+            </div>
+          );
+        })()}
 
-          {/* Right: Co-Character Speech Bubble */}
-          <div className="md:col-span-6 flex justify-end">
-            {npcBubbleText && !showDecisionPopup && (
-              <div
-                onClick={handleAdvanceDialogue}
-                className="relative max-w-md bg-white text-slate-900 rounded-3xl px-6 py-4 shadow-2xl border-2 border-[#E99F7F]/45 cursor-pointer"
-              >
-                <p dir="auto" className="text-sm sm:text-base leading-relaxed text-slate-900 font-semibold">
-                  “{npcBubbleText}”
-                </p>
-
-                <div className="mt-2.5 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleAdvanceDialogue();
-                    }}
-                    className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-[#E99F7F] text-[#23140E] border-b-2 border-[#C46F4D] text-xs font-extrabold hover:bg-[#E08C69] transition-colors"
-                  >
-                    {isDialogueFinished && hasChoices ? 'Respond' : 'Continue'}
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="hidden sm:block absolute -bottom-2.5 right-14 w-5 h-5 bg-white border-r-2 border-b-2 border-[#E99F7F]/45 rotate-45" />
-              </div>
-            )}
-          </div>
-        </div>
+      {/* Main Theatrical Stage Area (Narrator & Ending Cards) */}
+      <div className="relative z-20 flex-1 flex flex-col justify-end px-4 sm:px-10 pb-6 sm:pb-8 max-w-7xl w-full mx-auto pointer-events-none">
 
         {/* Narrator Caption Bar */}
         {activeSpeakerType === 'narrator' &&
@@ -513,7 +589,7 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
           !selectedChoiceResult && (
             <div
               onClick={handleAdvanceDialogue}
-              className="mt-4 bg-[#2B1811]/90 backdrop-blur-md border-2 border-[#E99F7F]/40 rounded-2xl p-4 sm:p-5 text-white cursor-pointer hover:border-[#E99F7F] shadow-2xl"
+              className="pointer-events-auto mt-4 bg-[#2B1811]/90 backdrop-blur-md border-2 border-[#E99F7F]/40 rounded-2xl p-4 sm:p-5 text-white cursor-pointer hover:border-[#E99F7F] shadow-2xl"
             >
               <p dir="auto" className="text-sm sm:text-base text-white font-semibold leading-relaxed">
                 {interpolateText(currentBeat.text)}
@@ -538,7 +614,7 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
 
         {/* Ending CTA (Only reveal results / certificate once game ends) */}
         {currentNode.isEnding && isDialogueFinished && !selectedChoiceResult && (
-          <div className="mt-4 bg-white/95 backdrop-blur-md border-2 border-[#E99F7F]/40 rounded-2xl p-5 shadow-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="pointer-events-auto mt-4 bg-white/95 backdrop-blur-md border-2 border-[#E99F7F]/40 rounded-2xl p-5 shadow-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="text-xl font-bold text-slate-900 font-display">
                 {currentNode.endingTitle || 'Scenario Complete'}
@@ -565,7 +641,7 @@ export const StoryPlayer: React.FC<StoryPlayerProps> = ({
           isDialogueFinished &&
           !hasChoices &&
           !selectedChoiceResult && (
-            <div className="mt-4 flex justify-end">
+            <div className="pointer-events-auto mt-4 flex justify-end">
               {nextSequentialNodeId ? (
                 <button
                   type="button"
