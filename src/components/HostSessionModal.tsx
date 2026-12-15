@@ -19,6 +19,11 @@ import {
 } from 'lucide-react';
 import type { Scenario, ParticipantResult, StoryNode } from '../types/scenario';
 import { safeFetchJson, encodeScenarioForStaticShare } from '../utils/api';
+import {
+  createOrReuseFirebaseSession,
+  subscribeToFirebaseSession,
+  endFirebaseSession,
+} from '../utils/firebaseSessions';
 
 class QrErrorBoundary extends React.Component<
   { fallback: React.ReactNode; children: React.ReactNode },
@@ -54,29 +59,38 @@ const OPTION_BAR_COLORS = [
   'bg-[#26890C]',
 ];
 
-function getStoredHostCode(scenarioId: string): string | undefined {
+interface StoredHostInfo {
+  code: string;
+  hostKey?: string;
+}
+
+function getStoredHostInfo(scenarioId: string): StoredHostInfo | undefined {
   try {
     const raw = localStorage.getItem(HOST_SESSIONS_KEY);
-    const map: Record<string, string> = raw ? JSON.parse(raw) : {};
-    return map[scenarioId];
+    const map: Record<string, string | StoredHostInfo> = raw ? JSON.parse(raw) : {};
+    const entry = map[scenarioId];
+    if (!entry) return undefined;
+    if (typeof entry === 'string') return { code: entry };
+    if (entry.code) return entry;
+    return undefined;
   } catch {
     return undefined;
   }
 }
 
-function setStoredHostCode(scenarioId: string, code: string) {
+function setStoredHostInfo(scenarioId: string, code: string, hostKey?: string) {
   try {
     const raw = localStorage.getItem(HOST_SESSIONS_KEY);
-    const map: Record<string, string> = raw ? JSON.parse(raw) : {};
-    map[scenarioId] = code;
+    const map: Record<string, string | StoredHostInfo> = raw ? JSON.parse(raw) : {};
+    map[scenarioId] = hostKey ? { code, hostKey } : { code };
     localStorage.setItem(HOST_SESSIONS_KEY, JSON.stringify(map));
   } catch {}
 }
 
-function clearStoredHostCode(scenarioId: string) {
+function clearStoredHostInfo(scenarioId: string) {
   try {
     const raw = localStorage.getItem(HOST_SESSIONS_KEY);
-    const map: Record<string, string> = raw ? JSON.parse(raw) : {};
+    const map: Record<string, string | StoredHostInfo> = raw ? JSON.parse(raw) : {};
     delete map[scenarioId];
     localStorage.setItem(HOST_SESSIONS_KEY, JSON.stringify(map));
   } catch {}
@@ -92,6 +106,8 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
   onClose,
 }) => {
   const [code, setCode] = useState<string | null>(null);
+  const [hostKey, setHostKey] = useState<string | undefined>(undefined);
+  const [hostingBackend, setHostingBackend] = useState<'firebase' | 'api' | null>(null);
   const [participants, setParticipants] = useState<ParticipantResult[]>([]);
   const [sessionActive, setSessionActive] = useState<boolean>(true);
   const [loading, setLoading] = useState<boolean>(true);
@@ -142,21 +158,51 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
       setError(null);
       setStaticFallbackUrl(null);
       setFallbackReason(null);
+      setStaticMediaStripped(false);
       if (forceNew) {
         setCode(null);
+        setHostKey(undefined);
+        setHostingBackend(null);
       }
 
       try {
-        const savedCode = forceNew ? undefined : getStoredHostCode(scenario.id);
+        const stored = forceNew ? undefined : getStoredHostInfo(scenario.id);
+
+        // 1. Primary: Live Firebase Firestore session (login-free, works on GitHub Pages & everywhere)
+        try {
+          const fbSession = await createOrReuseFirebaseSession({
+            scenario,
+            savedCode: stored?.code,
+            savedHostKey: stored?.hostKey,
+            forceNew,
+          });
+          if (requestIdRef.current !== currentReqId || controller.signal.aborted) {
+            return;
+          }
+          setStoredHostInfo(scenario.id, fbSession.code, fbSession.hostKey);
+          setCode(fbSession.code);
+          setHostKey(fbSession.hostKey);
+          setHostingBackend('firebase');
+          setSessionActive(fbSession.isActive);
+          setStaticMediaStripped(fbSession.mediaTrimmed);
+          return;
+        } catch (fbErr) {
+          if (requestIdRef.current !== currentReqId || controller.signal.aborted) {
+            return;
+          }
+          console.warn('Firestore session unavailable, checking backend API:', fbErr);
+        }
+
+        // 2. Secondary: Full app Express/WebSocket server API
         const result = await safeFetchJson<{
           code: string;
           session: { participants: ParticipantResult[]; isActive?: boolean };
         }>('/api/sessions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ scenario, code: savedCode, forceNew }),
+          body: JSON.stringify({ scenario, code: stored?.code, forceNew }),
           signal: controller.signal,
-          timeoutMs: 8000,
+          timeoutMs: 7000,
         });
 
         if (requestIdRef.current !== currentReqId || result.isAborted) {
@@ -188,8 +234,10 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
           throw new Error(result.error || 'Could not start live session.');
         }
 
-        setStoredHostCode(scenario.id, result.data.code);
+        setStoredHostInfo(scenario.id, result.data.code);
         setCode(result.data.code);
+        setHostKey(undefined);
+        setHostingBackend('api');
         setParticipants(result.data.session?.participants || []);
         setSessionActive(result.data.session?.isActive !== false);
       } catch (err: any) {
@@ -216,7 +264,7 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
   }, [createOrReuseSession]);
 
   const fetchResults = useCallback(async () => {
-    if (!code || pollInFlightRef.current) return;
+    if (!code || hostingBackend !== 'api' || pollInFlightRef.current) return;
     pollInFlightRef.current = true;
     try {
       const result = await safeFetchJson<{
@@ -237,11 +285,21 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
     } finally {
       pollInFlightRef.current = false;
     }
-  }, [code]);
+  }, [code, hostingBackend]);
 
-  // Real-time WebSocket subscription + resilient fallback polling
+  // Real-time Firestore listener (primary) or WebSocket + polling (API fallback)
   useEffect(() => {
-    if (!code) return;
+    if (!code || !hostingBackend) return;
+
+    if (hostingBackend === 'firebase') {
+      const unsubscribe = subscribeToFirebaseSession(code, {
+        onParticipants: (list) => setParticipants(list),
+        onSessionStatus: (active) => setSessionActive(active),
+        onError: (err) => console.warn('Live listener error:', err),
+      });
+      return unsubscribe;
+    }
+
     fetchResults();
 
     let ws: WebSocket | null = null;
@@ -281,7 +339,7 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       if (ws) ws.close();
     };
-  }, [code, fetchResults]);
+  }, [code, hostingBackend, fetchResults]);
 
   const joinUrl = staticFallbackUrl || (code ? `${baseAppUrl}?join=${code}` : '');
 
@@ -297,9 +355,20 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
   const handleEndSession = async () => {
     if (!code) return;
     try {
-      const res = await safeFetchJson(`/api/sessions/${code}/end`, { method: 'POST' });
+      if (hostingBackend === 'firebase' && hostKey) {
+        const ok = await endFirebaseSession(code, hostKey);
+        if (ok) {
+          clearStoredHostInfo(scenario.id);
+          setSessionActive(false);
+        }
+        return;
+      }
+      const res = await safeFetchJson(`/api/sessions/${code}/end`, {
+        method: 'POST',
+        timeoutMs: 6000,
+      });
       if (res.ok) {
-        clearStoredHostCode(scenario.id);
+        clearStoredHostInfo(scenario.id);
         setSessionActive(false);
       }
     } catch {}

@@ -17,6 +17,10 @@ import { ResultsHistory } from './components/ResultsHistory';
 import { HostSessionModal } from './components/HostSessionModal';
 import { JoinSessionView, markSessionCompletedLocally } from './components/JoinSessionView';
 import { safeFetchJson } from './utils/api';
+import {
+  updateFirebaseParticipantProgress,
+  submitFirebaseParticipantResult,
+} from './utils/firebaseSessions';
 
 type AppView =
   | 'library'
@@ -99,6 +103,7 @@ export default function App() {
   const [hostingScenario, setHostingScenario] = useState<Scenario | null>(null);
   const [joinedSessionCode, setJoinedSessionCode] = useState<string | null>(null);
   const [joinedParticipantId, setJoinedParticipantId] = useState<string | null>(null);
+  const [joinedParticipantKey, setJoinedParticipantKey] = useState<string | null>(null);
   const [joinedParticipantProfile, setJoinedParticipantProfile] =
     useState<PlayerProfile | null>(null);
 
@@ -172,6 +177,7 @@ export default function App() {
     if (isGuestLocked) return;
     setJoinedSessionCode(null);
     setJoinedParticipantId(null);
+    setJoinedParticipantKey(null);
     setJoinedParticipantProfile(null);
     setExitReturnView(returnTo);
     setActiveScenario(scenario);
@@ -186,10 +192,12 @@ export default function App() {
     scenario: Scenario,
     participant: PlayerProfile,
     code: string,
-    participantId: string
+    participantId: string,
+    participantKey?: string
   ) => {
     setJoinedSessionCode(code);
     setJoinedParticipantId(participantId);
+    setJoinedParticipantKey(participantKey || null);
     setJoinedParticipantProfile(participant);
     setActiveScenario(scenario);
     setPlaySessionKey((k) => k + 1);
@@ -207,6 +215,19 @@ export default function App() {
     }) => {
       if (!joinedSessionCode || !joinedParticipantId) return;
       try {
+        if (joinedParticipantKey) {
+          await updateFirebaseParticipantProgress(
+            joinedSessionCode,
+            joinedParticipantId,
+            joinedParticipantKey,
+            {
+              playerName: joinedParticipantProfile?.name || 'Participant',
+              playerRole: joinedParticipantProfile?.role || '',
+              ...stats,
+            }
+          );
+          return;
+        }
         await safeFetchJson(`/api/sessions/${joinedSessionCode}/progress`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -220,7 +241,7 @@ export default function App() {
         });
       } catch {}
     },
-    [joinedSessionCode, joinedParticipantId, joinedParticipantProfile]
+    [joinedSessionCode, joinedParticipantId, joinedParticipantKey, joinedParticipantProfile]
   );
 
   const handleEditScenario = (scenario: Scenario) => {
@@ -261,6 +282,24 @@ export default function App() {
     if (joinedSessionCode) {
       markSessionCompletedLocally(joinedSessionCode);
       try {
+        if (joinedParticipantId && joinedParticipantKey) {
+          await submitFirebaseParticipantResult(
+            joinedSessionCode,
+            joinedParticipantId,
+            joinedParticipantKey,
+            {
+              playerName: run.playerName,
+              playerRole: run.playerRole,
+              totalPoints: run.totalPoints,
+              maxPossiblePoints: run.maxPossiblePoints,
+              correctCount: run.correctCount,
+              totalDecisions: run.totalDecisions,
+              endingTitle: run.endingTitle,
+              decisions: run.decisions,
+            }
+          );
+          return;
+        }
         await safeFetchJson(`/api/sessions/${joinedSessionCode}/submit`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

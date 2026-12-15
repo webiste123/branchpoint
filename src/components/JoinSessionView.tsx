@@ -5,6 +5,7 @@ import { CharacterAvatar } from './CharacterAvatar';
 import { DEFAULT_PLAYER_PROFILE } from './CharacterCustomizer';
 import { BACKDROPS } from '../data/backdrops';
 import { safeFetchJson, decodeScenarioFromStaticShare } from '../utils/api';
+import { getFirebaseSession, joinFirebaseSession } from '../utils/firebaseSessions';
 
 const COMPLETED_SESSIONS_KEY = 'branchpoint_completed_sessions_v1';
 
@@ -37,7 +38,8 @@ interface JoinSessionViewProps {
     scenario: Scenario,
     profile: PlayerProfile,
     code: string,
-    participantId: string
+    participantId: string,
+    participantKey?: string
   ) => void;
   onBackHome: () => void;
 }
@@ -51,12 +53,13 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
   onBackHome,
 }) => {
   const [pinInput, setPinInput] = useState<string>(initialCode);
-  const [loading, setLoading] = useState<boolean>(Boolean(initialCode));
+  const [loading, setLoading] = useState<boolean>(Boolean(initialCode || initialStaticPlay));
   const [joiningPlay, setJoiningPlay] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [expiredMessage, setExpiredMessage] = useState<string | null>(null);
   const [sessionCode, setSessionCode] = useState<string | null>(null);
-  const [isStaticPlayMode, setIsStaticPlayMode] = useState<boolean>(false);
+  const [sessionBackend, setSessionBackend] = useState<'firebase' | 'api' | null>(null);
+  const [isStaticPlayMode, setIsStaticPlayMode] = useState<boolean>(Boolean(initialStaticPlay));
   const [scenario, setScenario] = useState<Scenario | null>(null);
 
   const [playerName, setPlayerName] = useState<string>('');
@@ -79,6 +82,27 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
     setExpiredMessage(null);
 
     try {
+      // 1. Primary: Check Firestore session
+      try {
+        const fbRes = await getFirebaseSession(clean);
+        if (fbRes.found) {
+          if (fbRes.expired) {
+            setExpiredMessage('This session link has expired.');
+            return;
+          }
+          if (fbRes.scenario) {
+            setSessionCode(clean);
+            setSessionBackend('firebase');
+            setIsStaticPlayMode(false);
+            setScenario(fbRes.scenario);
+            return;
+          }
+        }
+      } catch (fbErr) {
+        console.warn('Firestore join lookup fallback to API:', fbErr);
+      }
+
+      // 2. Fallback: Check Express backend API
       const result = await safeFetchJson<{
         expired?: boolean;
         session?: { scenario: Scenario };
@@ -94,11 +118,12 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
       if (!result.ok || !result.data?.session) {
         throw new Error(
           result.isHtmlFallback
-            ? 'Live PIN join is unavailable on static hosting. Ask your host to share from the full app server.'
+            ? 'Game session not found. Check the 6-digit PIN and try again.'
             : result.error || 'Session not found.'
         );
       }
       setSessionCode(clean);
+      setSessionBackend('api');
       setIsStaticPlayMode(false);
       setScenario(result.data.session.scenario);
     } catch (err: any) {
@@ -117,6 +142,7 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
         if (decoded) {
           setScenario(decoded);
           setSessionCode(`static_${decoded.id}`);
+          setSessionBackend(null);
           setIsStaticPlayMode(true);
           setLoading(false);
           return;
@@ -161,9 +187,31 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
       return;
     }
 
+    const startLabel = scenario.nodes[scenario.startNodeId]?.chapterLabel || 'Starting';
+
+    if (sessionBackend === 'firebase') {
+      try {
+        const joined = await joinFirebaseSession(sessionCode, {
+          playerName: finalProfile.name,
+          playerRole: finalProfile.role || '',
+          currentSceneLabel: startLabel,
+        });
+        onStartHostedPlay(
+          scenario,
+          finalProfile,
+          sessionCode,
+          joined.participantId,
+          joined.participantKey
+        );
+      } catch (err: any) {
+        setError(err?.message || 'Unable to join session.');
+      } finally {
+        setJoiningPlay(false);
+      }
+      return;
+    }
+
     try {
-      const startLabel =
-        scenario.nodes[scenario.startNodeId]?.chapterLabel || 'Starting';
       const result = await safeFetchJson<{ participantId?: string }>(
         `/api/sessions/${sessionCode}/join`,
         {

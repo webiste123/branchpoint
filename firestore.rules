@@ -1,0 +1,212 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[0-9]{6}$');
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 2 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidGameSessionCreate(data, sessionCode) {
+      return data.keys().hasAll(['code', 'isActive', 'expiresAt', 'scenario', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'isActive', 'expiresAt', 'scenario', 'createdAt', 'updatedAt'])
+        && data.code is string
+        && data.code == sessionCode
+        && data.isActive is bool
+        && data.isActive == true
+        && data.expiresAt is string
+        && data.expiresAt.size() >= 10
+        && data.expiresAt.size() <= 64
+        && data.scenario is map
+        && data.scenario.keys().hasAll(['id', 'topic', 'nodes', 'startNodeId'])
+        && data.scenario.id is string
+        && data.scenario.id.size() >= 1
+        && data.scenario.id.size() <= 128
+        && data.scenario.topic is string
+        && data.scenario.topic.size() >= 1
+        && data.scenario.topic.size() <= 200
+        && data.scenario.startNodeId is string
+        && data.scenario.startNodeId.size() >= 1
+        && data.scenario.startNodeId.size() <= 128
+        && data.scenario.nodes is map
+        && data.scenario.nodes.size() >= 1
+        && data.scenario.nodes.size() <= 100
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidGameSessionEnd(data, sessionCode) {
+      return data.keys().hasAll(['code', 'isActive', 'expiresAt', 'scenario', 'createdAt', 'updatedAt', 'endToken'])
+        && data.keys().hasOnly(['code', 'isActive', 'expiresAt', 'scenario', 'createdAt', 'updatedAt', 'endToken'])
+        && data.code is string
+        && data.code == sessionCode
+        && data.isActive is bool
+        && data.isActive == false
+        && data.endToken is string
+        && data.endToken.size() >= 12
+        && data.endToken.size() <= 64
+        && data.endToken.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.updatedAt == request.time;
+    }
+
+    function isValidHostSecret(data) {
+      return data.keys().hasAll(['hostKey', 'createdAt'])
+        && data.keys().hasOnly(['hostKey', 'createdAt'])
+        && data.hostKey is string
+        && data.hostKey.size() >= 12
+        && data.hostKey.size() <= 64
+        && data.hostKey.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt == request.time;
+    }
+
+    function isValidParticipant(data, participantId) {
+      return data.keys().hasAll([
+          'id',
+          'participantKey',
+          'playerName',
+          'status',
+          'totalPoints',
+          'maxPossiblePoints',
+          'correctCount',
+          'totalDecisions',
+          'decisions',
+          'joinedAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'participantKey',
+          'playerName',
+          'playerRole',
+          'status',
+          'currentSceneLabel',
+          'totalPoints',
+          'maxPossiblePoints',
+          'correctCount',
+          'totalDecisions',
+          'endingTitle',
+          'decisions',
+          'joinedAt',
+          'completedAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id == participantId
+        && data.participantKey is string
+        && data.participantKey.size() >= 8
+        && data.participantKey.size() <= 64
+        && data.participantKey.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.playerName is string
+        && data.playerName.size() >= 1
+        && data.playerName.size() <= 64
+        && (!('playerRole' in data) || (data.playerRole is string && data.playerRole.size() <= 64))
+        && data.status is string
+        && data.status in ['playing', 'completed']
+        && (!('currentSceneLabel' in data) || (data.currentSceneLabel is string && data.currentSceneLabel.size() <= 120))
+        && data.totalPoints is number
+        && data.totalPoints >= 0
+        && data.totalPoints <= 1000000
+        && data.maxPossiblePoints is number
+        && data.maxPossiblePoints >= 0
+        && data.maxPossiblePoints <= 1000000
+        && data.correctCount is number
+        && data.correctCount >= 0
+        && data.correctCount <= 500
+        && data.totalDecisions is number
+        && data.totalDecisions >= 0
+        && data.totalDecisions <= 500
+        && (!('endingTitle' in data) || (data.endingTitle is string && data.endingTitle.size() <= 140))
+        && data.decisions is list
+        && data.decisions.size() <= 100
+        && (data.decisions.size() == 0 || (data.decisions[0] is map && data.decisions[0].keys().hasOnly(['nodeId', 'chapterLabel', 'choiceId', 'choiceLabel', 'isCorrect', 'pointsEarned', 'timedOut'])))
+        && data.joinedAt is string
+        && data.joinedAt.size() >= 10
+        && data.joinedAt.size() <= 64
+        && (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 64))
+        && data.updatedAt == request.time;
+    }
+
+    // Startup connectivity check document
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+
+    // Hosted live sessions (GET by exact 6-digit PIN only; no listing allowed)
+    match /sessions/{sessionCode} {
+      allow get: if isValidCode(sessionCode);
+      allow list: if false;
+      allow create: if isValidCode(sessionCode)
+        && isValidGameSessionCreate(incoming(), sessionCode)
+        && existsAfter(/databases/$(database)/documents/sessions/$(sessionCode)/private/control);
+      allow update: if isValidCode(sessionCode)
+        && existing().isActive == true
+        && isValidGameSessionEnd(incoming(), sessionCode)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'updatedAt', 'endToken'])
+        && exists(/databases/$(database)/documents/sessions/$(sessionCode)/private/control)
+        && get(/databases/$(database)/documents/sessions/$(sessionCode)/private/control).data.hostKey == incoming().endToken;
+      allow delete: if false;
+
+      // Write-once private host control token (never readable from any client)
+      match /private/{docId} {
+        allow read: if false;
+        allow create: if isValidCode(sessionCode)
+          && docId == 'control'
+          && isValidHostSecret(incoming())
+          && existsAfter(/databases/$(database)/documents/sessions/$(sessionCode));
+        allow update, delete: if false;
+      }
+
+      // Live participants in a hosted session (no PII stored; bound to valid sessionCode)
+      match /participants/{participantId} {
+        allow get: if isValidCode(sessionCode) && isValidId(participantId);
+        allow list: if isValidCode(sessionCode)
+          && exists(/databases/$(database)/documents/sessions/$(sessionCode));
+        allow create: if isValidCode(sessionCode)
+          && isValidId(participantId)
+          && isValidParticipant(incoming(), participantId)
+          && get(/databases/$(database)/documents/sessions/$(sessionCode)).data.isActive == true;
+        allow update: if isValidCode(sessionCode)
+          && isValidId(participantId)
+          && existing().status != 'completed'
+          && isValidParticipant(incoming(), participantId)
+          && incoming().participantKey == existing().participantKey
+          && incoming().id == existing().id
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'playerName',
+            'playerRole',
+            'status',
+            'currentSceneLabel',
+            'totalPoints',
+            'maxPossiblePoints',
+            'correctCount',
+            'totalDecisions',
+            'endingTitle',
+            'decisions',
+            'completedAt',
+            'updatedAt'
+          ])
+          && get(/databases/$(database)/documents/sessions/$(sessionCode)).data.isActive == true;
+        allow delete: if false;
+      }
+    }
+  }
+}
