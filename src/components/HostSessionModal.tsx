@@ -53,10 +53,10 @@ function getUtf8ByteLength(text: string): number {
 const HOST_SESSIONS_KEY = 'branchpoint_host_sessions_v1';
 
 const OPTION_BAR_COLORS = [
-  'bg-[#E21B3C]',
-  'bg-[#1368CE]',
-  'bg-[#D89E00]',
-  'bg-[#26890C]',
+  'bg-[#E99F7F]',
+  'bg-[#E99F7F]',
+  'bg-[#E99F7F]',
+  'bg-[#E99F7F]',
 ];
 
 interface StoredHostInfo {
@@ -414,19 +414,16 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
   }, [participants]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1B0740]/70 backdrop-blur-sm">
-      <div className="w-full max-w-4xl bg-white border-2 border-purple-200 rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-purple-100 bg-[#46178F] text-white">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1E110C]/70 backdrop-blur-sm">
+      <div className="w-full max-w-4xl bg-white border-2 border-[#F2D5C7] rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#C46F4D]/30 bg-[#E99F7F] text-[#23140E]">
           <div className="min-w-0">
-            <p className="text-[11px] font-extrabold uppercase tracking-wider text-purple-200">
-              {staticFallbackUrl ? 'Static QR Share Mode' : 'Live Kahoot-Style Session'}
-            </p>
             <h2 className="text-lg font-bold truncate font-display">{scenario.topic}</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 text-purple-200 hover:text-white rounded-xl hover:bg-white/10"
+            className="p-2 text-[#23140E]/70 hover:text-[#23140E] rounded-xl hover:bg-black/10"
           >
             <X className="w-5 h-5" />
           </button>
@@ -437,43 +434,32 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
             <div className="p-3.5 rounded-2xl bg-amber-50 border-2 border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div>
-                <span className="font-bold">Private Preview Mode:</span> Links created from the{' '}
-                <span className="font-mono">ais-dev</span> workspace preview require your Google
-                sign-in. Open your public Shared App URL before sharing so external participants can
-                join without signing in.
+                <span className="font-bold">Private Preview:</span> Links from{' '}
+                <span className="font-mono">ais-dev</span> require sign-in. Use the Shared App URL
+                or GitHub Pages for open access.
               </div>
             </div>
           )}
 
           {staticFallbackUrl && (
-            <div className="p-3.5 rounded-2xl bg-purple-50 border-2 border-purple-200 text-xs text-[#46178F] flex flex-wrap items-start justify-between gap-3">
+            <div className="p-3.5 rounded-2xl bg-[#FFF3ED] border-2 border-[#F2D5C7] text-xs text-[#23140E] flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-start gap-2.5 flex-1 min-w-[220px]">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <AlertTriangle className="w-4 h-4 text-[#B8542C] shrink-0 mt-0.5" />
                 <div>
-                  <span className="font-bold">
-                    {fallbackReason === 'timeout'
-                      ? 'Live Server Timed Out:'
-                      : fallbackReason === 'unreachable'
-                      ? 'Live Server Unreachable:'
-                      : 'Static Hosting Mode:'}
-                  </span>{' '}
-                  {fallbackReason === 'static'
-                    ? 'Your current host does not run a live backend API, so a self-contained solo-play QR/link was generated instead'
-                    : 'Could not reach the live game server in time, so an offline solo-play QR/link was generated instead'}
+                  <span className="font-bold">Offline Share Mode:</span>{' '}
                   {staticMediaStripped
-                    ? ' (uploaded images were omitted to fit the link).'
-                    : '.'}{' '}
-                  To see participants&apos; answers live, host from the active app server.
+                    ? 'Solo-play link generated (uploaded images omitted).'
+                    : 'Solo-play link generated.'}
                 </div>
               </div>
               {fallbackReason !== 'static' && (
                 <button
                   type="button"
                   onClick={() => createOrReuseSession(false)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-extrabold text-white bg-[#46178F] rounded-xl hover:bg-[#5c23b5] shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-extrabold text-[#23140E] bg-[#E99F7F] border-b-2 border-[#C46F4D] rounded-xl hover:bg-[#E08C69] shrink-0"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
-                  Retry Live Server
+                  Retry
                 </button>
               )}
             </div>
@@ -481,10 +467,8 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
 
           {loading ? (
             <div className="py-12 text-center space-y-3">
-              <Loader2 className="w-8 h-8 animate-spin text-[#46178F] mx-auto" />
-              <p className="text-sm font-semibold text-slate-600">
-                Preparing QR code & live Game PIN...
-              </p>
+              <Loader2 className="w-8 h-8 animate-spin text-[#B8542C] mx-auto" />
+              <p className="text-sm font-semibold text-slate-600">Generating PIN...</p>
               <button
                 type="button"
                 onClick={async () => {
@@ -494,9 +478,9 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
                   setLoading(false);
                   if (!ok) setError('Could not package this scenario for offline sharing.');
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-[#46178F] bg-purple-50 border border-purple-200 rounded-xl hover:bg-purple-100"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-[#B8542C] bg-[#FFF3ED] border border-[#F2D5C7] rounded-xl hover:bg-[#FFE6D9]"
               >
-                Use Offline Share Link Now
+                Use Offline Link
               </button>
             </div>
           ) : error ? (
@@ -506,7 +490,7 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
                 <button
                   type="button"
                   onClick={() => createOrReuseSession(false)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-extrabold text-white bg-[#46178F] rounded-xl hover:bg-[#5c23b5]"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-extrabold text-[#23140E] bg-[#E99F7F] rounded-xl hover:bg-[#E08C69]"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   Retry
@@ -519,7 +503,7 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
                     setLoading(false);
                     if (!ok) setError('Could not package this scenario for offline sharing.');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-[#46178F] bg-white border border-purple-200 rounded-xl hover:bg-purple-50"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-[#B8542C] bg-white border border-[#F2D5C7] rounded-xl hover:bg-[#FFF3ED]"
                 >
                   Offline Link
                 </button>
@@ -528,48 +512,32 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
               {/* Left: Scannable QR Code */}
-              <div className="md:col-span-5 flex flex-col items-center p-5 rounded-2xl bg-[#F7F5FF] border-2 border-purple-100">
+              <div className="md:col-span-5 flex flex-col items-center p-5 rounded-2xl bg-[#FFF9F6] border-2 border-[#F2D5C7]">
                 {sessionActive || staticFallbackUrl ? (
                   joinUrl && getUtf8ByteLength(joinUrl) <= 2400 ? (
                     <QrErrorBoundary
                       key={joinUrl}
                       fallback={
-                        <div className="w-[184px] h-[184px] p-4 rounded-2xl bg-white border-2 border-purple-200 flex flex-col items-center justify-center text-center text-[#46178F] text-xs font-bold gap-2">
-                          <span>Play Link Ready</span>
-                          <span className="text-[11px] font-medium text-slate-500">
-                            Use Copy Link on the right to share this scenario.
-                          </span>
+                        <div className="w-[184px] h-[184px] p-4 rounded-2xl bg-white border-2 border-[#F2D5C7] flex flex-col items-center justify-center text-center text-[#B8542C] text-xs font-bold gap-2">
+                          <span>Link Ready</span>
                         </div>
                       }
                     >
-                      <div className="p-3 bg-white rounded-2xl border-2 border-purple-200 shadow-sm">
+                      <div className="p-3 bg-white rounded-2xl border-2 border-[#F2D5C7] shadow-sm">
                         <QRCodeSVG value={joinUrl} size={184} level="L" />
                       </div>
                     </QrErrorBoundary>
                   ) : (
-                    <div className="w-[184px] h-[184px] p-4 rounded-2xl bg-white border-2 border-purple-200 flex flex-col items-center justify-center text-center text-[#46178F] text-xs font-bold gap-2">
-                      <span>Play Link Ready</span>
-                      <span className="text-[11px] font-medium text-slate-500">
-                        This scenario is too detailed for a QR code on static hosting—use Copy Link
-                        on the right to share.
-                      </span>
+                    <div className="w-[184px] h-[184px] p-4 rounded-2xl bg-white border-2 border-[#F2D5C7] flex flex-col items-center justify-center text-center text-[#B8542C] text-xs font-bold gap-2">
+                      <span>Link Ready</span>
                     </div>
                   )
                 ) : (
                   <div className="w-[184px] h-[184px] rounded-2xl bg-slate-200 flex flex-col items-center justify-center text-slate-600 text-xs font-bold gap-2">
                     <Lock className="w-6 h-6" />
-                    <span>Session Link Expired</span>
+                    <span>Session Ended</span>
                   </div>
                 )}
-                <p className="text-xs font-medium text-slate-500 mt-3 text-center">
-                  {staticFallbackUrl
-                    ? getUtf8ByteLength(joinUrl) <= 2400
-                      ? 'Scan to play solo on any phone.'
-                      : 'Share the copied link with participants.'
-                    : sessionActive
-                    ? 'Link expires automatically after the session or when ended.'
-                    : 'Create a new PIN below to host another session.'}
-                </p>
               </div>
 
               {/* Right: Game PIN, Link & Controls */}
@@ -578,7 +546,7 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <div className="text-xs font-bold text-slate-500 mb-1">Game PIN</div>
-                      <div className="text-4xl font-mono font-bold tracking-widest text-[#46178F] tabular-nums">
+                      <div className="text-4xl font-mono font-bold tracking-widest text-[#B8542C] tabular-nums">
                         {code.slice(0, 3)} {code.slice(3)}
                       </div>
                     </div>
@@ -596,9 +564,9 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
                         <button
                           type="button"
                           onClick={() => createOrReuseSession(true)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold text-white bg-[#46178F] rounded-xl hover:bg-[#5c23b5]"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold text-[#23140E] bg-[#E99F7F] border-b-2 border-[#C46F4D] rounded-xl hover:bg-[#E08C69]"
                         >
-                          New Session PIN
+                          New PIN
                         </button>
                       )}
                     </div>
@@ -612,15 +580,15 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
                       type="text"
                       readOnly
                       value={joinUrl}
-                      className="flex-1 px-3 py-2 text-xs font-mono text-slate-700 bg-[#F7F5FF] border-2 border-purple-100 rounded-xl"
+                      className="flex-1 px-3 py-2 text-xs font-mono text-slate-700 bg-[#FFF9F6] border-2 border-[#F2D5C7] rounded-xl"
                     />
                     <button
                       type="button"
                       onClick={handleCopyLink}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold text-white bg-[#46178F] rounded-xl hover:bg-[#5c23b5] whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold text-[#23140E] bg-[#E99F7F] border-b-2 border-[#C46F4D] rounded-xl hover:bg-[#E08C69] whitespace-nowrap"
                     >
                       {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      {copied ? 'Copied!' : 'Copy Link'}
+                      {copied ? 'Copied!' : 'Copy'}
                     </button>
                   </div>
                 </div>
@@ -630,13 +598,13 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
                     {scenario.timed
                       ? `Timed · ${scenario.secondsPerDecision}s`
                       : 'Untimed'}{' '}
-                    · {scenario.pointsPerCorrect} pts / question
+                    · {scenario.pointsPerCorrect} pts
                   </span>
                   {!staticFallbackUrl && sessionActive && (
                     <button
                       type="button"
                       onClick={() => createOrReuseSession(true)}
-                      className="text-[#46178F] hover:underline font-bold"
+                      className="text-[#B8542C] hover:underline font-bold"
                     >
                       Reset PIN
                     </button>
@@ -648,58 +616,60 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
 
           {/* LIVE KAHOOT & QUIZIZZ ANSWERS DASHBOARD */}
           {!loading && !error && !staticFallbackUrl && (
-            <div className="pt-5 border-t-2 border-purple-100 space-y-4">
+            <div className="pt-5 border-t-2 border-[#F2D5C7] space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-1 p-1 bg-purple-100/80 rounded-xl">
+                  <div className="flex items-center gap-1 p-1 bg-[#FFF3ED] rounded-xl">
                     <button
                       type="button"
                       onClick={() => setLiveTab('questions')}
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
                         liveTab === 'questions'
-                          ? 'bg-[#46178F] text-white shadow-xs'
-                          : 'text-slate-700 hover:text-[#46178F]'
+                          ? 'bg-[#E99F7F] text-[#23140E] shadow-xs'
+                          : 'text-slate-700 hover:text-[#B8542C]'
                       }`}
                     >
                       <BarChart3 className="w-3.5 h-3.5" />
-                      Live Question Answers
+                      Questions
                     </button>
                     <button
                       type="button"
                       onClick={() => setLiveTab('participants')}
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
                         liveTab === 'participants'
-                          ? 'bg-[#46178F] text-white shadow-xs'
-                          : 'text-slate-700 hover:text-[#46178F]'
+                          ? 'bg-[#E99F7F] text-[#23140E] shadow-xs'
+                          : 'text-slate-700 hover:text-[#B8542C]'
                       }`}
                     >
                       <ListChecks className="w-3.5 h-3.5" />
-                      Participants & Answers ({participants.length})
+                      Participants ({participants.length})
                     </button>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={fetchResults}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#46178F] hover:underline"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Refresh
-                </button>
+                {hostingBackend === 'api' && (
+                  <button
+                    type="button"
+                    onClick={fetchResults}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#B8542C] hover:underline"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Refresh
+                  </button>
+                )}
               </div>
 
               {/* Recent Live Answers Feed */}
               {liveAnswerEvents.length > 0 && (
-                <div className="p-3 rounded-2xl bg-[#F7F5FF] border border-purple-200/70 space-y-1.5">
-                  <div className="text-[11px] font-extrabold uppercase tracking-wide text-[#46178F]">
-                    Live Answer Stream
+                <div className="p-3 rounded-2xl bg-[#FFF9F6] border border-[#F2D5C7] space-y-1.5">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wide text-[#B8542C]">
+                    Live Stream
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {liveAnswerEvents.slice(0, 4).map((ev) => (
                       <div
                         key={ev.key}
-                        className="px-2.5 py-1.5 rounded-xl bg-white border border-purple-100 flex items-center justify-between gap-2 text-xs"
+                        className="px-2.5 py-1.5 rounded-xl bg-white border border-[#F2D5C7] flex items-center justify-between gap-2 text-xs"
                       >
                         <div className="min-w-0 truncate">
                           <span className="font-bold text-slate-900">{ev.playerName}</span>
@@ -722,13 +692,10 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
               )}
 
               {participants.length === 0 ? (
-                <div className="p-8 rounded-2xl bg-[#F7F5FF] border-2 border-dashed border-purple-200 text-center space-y-1">
-                  <Users className="w-6 h-6 text-[#46178F] mx-auto mb-1" />
+                <div className="p-8 rounded-2xl bg-[#FFF9F6] border-2 border-dashed border-[#F2D5C7] text-center space-y-1">
+                  <Users className="w-6 h-6 text-[#B8542C] mx-auto mb-1" />
                   <p className="text-sm font-bold text-slate-800">
-                    Waiting for participants to join
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Answers and live scores update automatically here the moment each player chooses!
+                    Waiting for participants
                   </p>
                 </div>
               ) : liveTab === 'questions' ? (
@@ -755,11 +722,11 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
                     return (
                       <div
                         key={scene.id}
-                        className="p-4 rounded-2xl border-2 border-purple-100 bg-[#F7F5FF]/60 space-y-3"
+                        className="p-4 rounded-2xl border-2 border-[#F2D5C7] bg-[#FFF9F6]/70 space-y-3"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
-                            <span className="text-[11px] font-extrabold uppercase text-[#46178F]">
+                            <span className="text-[11px] font-extrabold uppercase text-[#B8542C]">
                               Question {sIdx + 1}
                             </span>
                             <h3 className="text-sm font-bold text-slate-900">
@@ -790,7 +757,7 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
                             return (
                               <div
                                 key={choice.id}
-                                className="p-3 rounded-xl bg-white border border-purple-100 space-y-1.5"
+                                className="p-3 rounded-xl bg-white border border-[#F2D5C7] space-y-1.5"
                               >
                                 <div className="flex items-start justify-between gap-3">
                                   <div className="flex items-start gap-2 min-w-0">
@@ -821,7 +788,7 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
 
                                 {pickers.length > 0 && (
                                   <div className="text-[11px] font-semibold text-slate-500">
-                                    Picked by: {pickers.join(', ')}
+                                    {pickers.join(', ')}
                                   </div>
                                 )}
                               </div>
@@ -841,7 +808,7 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
                 </div>
               ) : (
                 /* QUIZIZZ-STYLE PARTICIPANT LEADERBOARD + ANSWER MATRIX */
-                <div className="border-2 border-purple-100 rounded-2xl overflow-hidden divide-y divide-purple-100">
+                <div className="border-2 border-[#F2D5C7] rounded-2xl overflow-hidden divide-y divide-[#F2D5C7]/60">
                   {participants.map((p, idx) => {
                     const isExpanded = Boolean(expandedParticipantIds[p.id]);
                     const pDecisions = p.decisions || [];
@@ -854,10 +821,10 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
                               [p.id]: !prev[p.id],
                             }))
                           }
-                          className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-4 cursor-pointer hover:bg-[#F7F5FF]/60"
+                          className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-4 cursor-pointer hover:bg-[#FFF9F6]"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <span className="w-7 h-7 rounded-xl bg-[#46178F] text-white text-xs font-mono font-bold flex items-center justify-center shrink-0">
+                            <span className="w-7 h-7 rounded-xl bg-[#E99F7F] text-[#23140E] text-xs font-mono font-bold flex items-center justify-center shrink-0">
                               {idx + 1}
                             </span>
                             <div className="min-w-0">
@@ -905,7 +872,7 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
                           </div>
 
                           <div className="text-right font-mono tabular-nums shrink-0">
-                            <div className="text-sm font-bold text-[#46178F]">
+                            <div className="text-sm font-bold text-[#B8542C]">
                               {p.totalPoints} pts
                             </div>
                             <div className="text-xs font-bold text-[#26890C]">
@@ -916,14 +883,14 @@ export const HostSessionModal: React.FC<HostSessionModalProps> = ({
 
                         {/* Expanded Exact Spoken Answers List */}
                         {isExpanded && pDecisions.length > 0 && (
-                          <div className="px-4 pb-3.5 pt-1 bg-[#F7F5FF]/70 space-y-1.5 border-t border-purple-100">
+                          <div className="px-4 pb-3.5 pt-1 bg-[#FFF9F6] space-y-1.5 border-t border-[#F2D5C7]/60">
                             {pDecisions.map((d, dIdx) => (
                               <div
                                 key={`${d.nodeId}_${dIdx}`}
-                                className="flex items-start justify-between gap-3 text-xs p-2 rounded-xl bg-white border border-purple-100"
+                                className="flex items-start justify-between gap-3 text-xs p-2 rounded-xl bg-white border border-[#F2D5C7]"
                               >
                                 <div className="min-w-0">
-                                  <span className="font-bold text-[#46178F]">
+                                  <span className="font-bold text-[#B8542C]">
                                     {d.chapterLabel}:
                                   </span>{' '}
                                   <span dir="auto" className="text-slate-800 font-medium">

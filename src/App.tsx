@@ -332,9 +332,9 @@ export default function App() {
     view === 'playing' || view === 'join' || isHostedParticipant;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7F5FF] text-slate-900">
+    <div className="min-h-screen flex flex-col bg-[#FFF9F6] text-slate-900">
       {!hideFacilitatorHeader && (
-        <header className="no-print bg-white border-b-2 border-[#46178F]/15 sticky top-0 z-40">
+        <header className="no-print bg-white border-b-2 border-[#E99F7F]/30 sticky top-0 z-40">
           <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
             <button
               type="button"
@@ -342,9 +342,9 @@ export default function App() {
                 setJoinedSessionCode(null);
                 setView('library');
               }}
-              className="font-display text-2xl font-bold tracking-tight text-[#46178F] whitespace-nowrap shrink-0 hover:opacity-85 transition-opacity"
+              className="font-display text-2xl font-bold tracking-tight text-[#B8542C] whitespace-nowrap shrink-0 hover:opacity-85 transition-opacity"
             >
-              BranchPoint
+              Branch
             </button>
 
             <nav className="hidden md:flex items-center gap-6 text-sm font-bold">
@@ -353,30 +353,19 @@ export default function App() {
                 onClick={() => setView('library')}
                 className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
                   view === 'library'
-                    ? 'border-[#46178F] text-[#46178F]'
-                    : 'border-transparent text-slate-600 hover:text-[#46178F]'
+                    ? 'border-[#E99F7F] text-[#B8542C]'
+                    : 'border-transparent text-slate-600 hover:text-[#B8542C]'
                 }`}
               >
                 Scenarios
               </button>
               <button
                 type="button"
-                onClick={handleOpenNewScenario}
-                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
-                  view === 'facilitator'
-                    ? 'border-[#46178F] text-[#46178F]'
-                    : 'border-transparent text-slate-600 hover:text-[#46178F]'
-                }`}
-              >
-                Story Studio
-              </button>
-              <button
-                type="button"
                 onClick={() => setView('character')}
                 className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
                   view === 'character'
-                    ? 'border-[#46178F] text-[#46178F]'
-                    : 'border-transparent text-slate-600 hover:text-[#46178F]'
+                    ? 'border-[#E99F7F] text-[#B8542C]'
+                    : 'border-transparent text-slate-600 hover:text-[#B8542C]'
                 }`}
               >
                 Character
@@ -386,8 +375,8 @@ export default function App() {
                 onClick={() => setView('results')}
                 className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
                   view === 'results' || view === 'debrief'
-                    ? 'border-[#46178F] text-[#46178F]'
-                    : 'border-transparent text-slate-600 hover:text-[#46178F]'
+                    ? 'border-[#E99F7F] text-[#B8542C]'
+                    : 'border-transparent text-slate-600 hover:text-[#B8542C]'
                 }`}
               >
                 Results
@@ -398,7 +387,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleHeaderPrimaryClick}
-                className="px-4 py-2 text-xs font-bold text-white bg-[#46178F] border-b-4 border-[#2f0e63] rounded-xl hover:bg-[#3b127a] active:border-b-0 active:translate-y-0.5 transition-all whitespace-nowrap shrink-0"
+                className="px-4 py-2 text-xs font-extrabold text-[#23140E] bg-[#E99F7F] border-b-4 border-[#C46F4D] rounded-xl hover:bg-[#E08C69] active:border-b-0 active:translate-y-0.5 transition-all whitespace-nowrap shrink-0"
               >
                 {view === 'facilitator' && isEditingInStudio
                   ? headerSavedFeedback
@@ -409,30 +398,21 @@ export default function App() {
             </div>
           </div>
 
-          <nav className="flex md:hidden items-center gap-4 px-6 pb-2.5 overflow-x-auto text-xs font-bold border-t border-slate-100 pt-2">
+          <nav className="flex md:hidden items-center gap-4 px-6 pb-2.5 overflow-x-auto text-xs font-bold border-t border-[#E99F7F]/20 pt-2">
             <button
               type="button"
               onClick={() => setView('library')}
               className={`whitespace-nowrap shrink-0 ${
-                view === 'library' ? 'text-[#46178F]' : 'text-slate-600'
+                view === 'library' ? 'text-[#B8542C]' : 'text-slate-600'
               }`}
             >
               Scenarios
             </button>
             <button
               type="button"
-              onClick={handleOpenNewScenario}
-              className={`whitespace-nowrap shrink-0 ${
-                view === 'facilitator' ? 'text-[#46178F]' : 'text-slate-600'
-              }`}
-            >
-              Story Studio
-            </button>
-            <button
-              type="button"
               onClick={() => setView('character')}
               className={`whitespace-nowrap shrink-0 ${
-                view === 'character' ? 'text-[#46178F]' : 'text-slate-600'
+                view === 'character' ? 'text-[#B8542C]' : 'text-slate-600'
               }`}
             >
               Character
@@ -441,7 +421,7 @@ export default function App() {
               type="button"
               onClick={() => setView('results')}
               className={`whitespace-nowrap shrink-0 ${
-                view === 'results' ? 'text-[#46178F]' : 'text-slate-600'
+                view === 'results' ? 'text-[#B8542C]' : 'text-slate-600'
               }`}
             >
               Results

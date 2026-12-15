@@ -116,22 +116,22 @@ export const FinalDebrief: React.FC<FinalDebriefProps> = ({
         img.src = cert.templateImageUrl!;
       });
     } else {
-      ctx.strokeStyle = '#46178F';
+      ctx.strokeStyle = '#E99F7F';
       ctx.lineWidth = 8;
       ctx.strokeRect(36, 36, canvas.width - 72, canvas.height - 72);
 
-      ctx.strokeStyle = '#DDD6FE';
+      ctx.strokeStyle = '#F2D5C7';
       ctx.lineWidth = 3;
       ctx.strokeRect(52, 52, canvas.width - 104, canvas.height - 104);
 
-      ctx.fillStyle = '#46178F';
+      ctx.fillStyle = '#E99F7F';
       ctx.fillRect(620, 96, 160, 5);
 
       const titleFont = resolveCertificateCanvasFont(cert.titleFontFamily);
 
       ctx.textAlign = 'center';
       ctx.direction = hasArabicText(cert.subtitleText) ? 'rtl' : 'ltr';
-      ctx.fillStyle = '#46178F';
+      ctx.fillStyle = '#B8542C';
       ctx.font = `600 20px ${titleFont}`;
       ctx.fillText(cert.subtitleText, 700, 145);
 
@@ -167,15 +167,12 @@ export const FinalDebrief: React.FC<FinalDebriefProps> = ({
   if (!cert.enabled) {
     return (
       <div className="max-w-xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
-        <div className="bg-white border-2 border-purple-100 rounded-3xl p-6 sm:p-8 text-center space-y-6 shadow-sm">
-          <div className="w-14 h-14 rounded-2xl bg-purple-100 text-[#46178F] flex items-center justify-center mx-auto">
+        <div className="bg-white border-2 border-[#F2D5C7] rounded-3xl p-6 sm:p-8 text-center space-y-6 shadow-sm">
+          <div className="w-14 h-14 rounded-2xl bg-[#FFF3ED] text-[#B8542C] flex items-center justify-center mx-auto">
             <Award className="w-7 h-7" />
           </div>
           <div>
-            <p className="text-xs font-extrabold text-[#46178F] uppercase tracking-wider">
-              Scenario Complete
-            </p>
-            <h1 dir="auto" className="text-2xl font-bold text-slate-900 mt-1 font-display">
+            <h1 dir="auto" className="text-2xl font-bold text-slate-900 font-display">
               {run.scenarioTopic}
             </h1>
             <p dir="auto" className="text-sm font-medium text-slate-600 mt-1">
@@ -184,30 +181,26 @@ export const FinalDebrief: React.FC<FinalDebriefProps> = ({
           </div>
 
           <div className="grid grid-cols-2 gap-4 pt-2">
-            <div className="p-4 rounded-2xl bg-[#F7F5FF] border border-purple-200">
+            <div className="p-4 rounded-2xl bg-[#FFF9F6] border border-[#F2D5C7]">
               <div className="text-xs font-bold text-slate-500">Total Points</div>
-              <div className="text-2xl font-mono font-bold text-[#46178F] mt-1">
+              <div className="text-2xl font-mono font-bold text-[#B8542C] mt-1">
                 {run.totalPoints}
               </div>
             </div>
             <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200">
-              <div className="text-xs font-bold text-emerald-700">Correct Answers</div>
+              <div className="text-xs font-bold text-emerald-700">Correct</div>
               <div className="text-2xl font-mono font-bold text-[#26890C] mt-1">
                 {run.correctCount} / {run.totalDecisions}
               </div>
             </div>
           </div>
 
-          {isParticipantMode ? (
-            <p className="text-xs font-semibold text-slate-500 pt-2">
-              Your score has been recorded. You may now close this page.
-            </p>
-          ) : (
+          {!isParticipantMode && (
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <button
                 type="button"
                 onClick={onBack}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-slate-700 bg-white border-2 border-purple-200 rounded-xl hover:bg-purple-50"
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-slate-700 bg-white border-2 border-[#F2D5C7] rounded-xl hover:bg-[#FFF3ED]"
               >
                 <ArrowLeft className="w-4 h-4" />
                 {backLabel}
@@ -215,7 +208,7 @@ export const FinalDebrief: React.FC<FinalDebriefProps> = ({
               <button
                 type="button"
                 onClick={onReplay}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-extrabold text-white bg-[#46178F] hover:bg-[#5c23b5] border-b-4 border-[#2b0b5e] rounded-xl"
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-extrabold text-[#23140E] bg-[#E99F7F] hover:bg-[#E08C69] border-b-4 border-[#C46F4D] rounded-xl"
               >
                 <RotateCcw className="w-4 h-4" />
                 Play Again
@@ -235,14 +228,14 @@ export const FinalDebrief: React.FC<FinalDebriefProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-slate-700 bg-white border-2 border-purple-200 rounded-xl hover:bg-purple-50 transition-colors"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-slate-700 bg-white border-2 border-[#F2D5C7] rounded-xl hover:bg-[#FFF3ED] transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
             {backLabel}
           </button>
         ) : (
-          <div className="text-xs font-bold text-[#46178F] text-center sm:text-left">
-            Score recorded! Save or print your certificate below.
+          <div className="text-xs font-bold text-[#B8542C] text-center sm:text-left">
+            Score recorded
           </div>
         )}
 
@@ -250,7 +243,7 @@ export const FinalDebrief: React.FC<FinalDebriefProps> = ({
           <button
             type="button"
             onClick={handleDownloadCertificatePng}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white sm:text-[#46178F] bg-[#46178F] sm:bg-white border-2 border-[#46178F] sm:border-purple-200 rounded-xl hover:bg-[#5c23b5] sm:hover:bg-purple-50 transition-colors"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-[#23140E] sm:text-[#B8542C] bg-[#E99F7F] sm:bg-white border-2 border-[#C46F4D] sm:border-[#F2D5C7] rounded-xl hover:bg-[#E08C69] sm:hover:bg-[#FFF3ED] transition-colors"
           >
             <Download className="w-4 h-4" />
             Download
@@ -258,7 +251,7 @@ export const FinalDebrief: React.FC<FinalDebriefProps> = ({
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-700 bg-white border-2 border-purple-200 rounded-xl hover:bg-purple-50 transition-colors"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-700 bg-white border-2 border-[#F2D5C7] rounded-xl hover:bg-[#FFF3ED] transition-colors"
           >
             <Printer className="w-4 h-4" />
             Print
@@ -267,7 +260,7 @@ export const FinalDebrief: React.FC<FinalDebriefProps> = ({
             <button
               type="button"
               onClick={onReplay}
-              className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-[#26890C] hover:bg-[#1f7209] border-b-4 border-[#155205] rounded-xl transition-all"
+              className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-extrabold text-[#23140E] bg-[#E99F7F] hover:bg-[#E08C69] border-b-4 border-[#C46F4D] rounded-xl transition-all"
             >
               <RotateCcw className="w-4 h-4" />
               Play Again
@@ -279,7 +272,7 @@ export const FinalDebrief: React.FC<FinalDebriefProps> = ({
       {/* PROPORTIONAL CONTAINER-QUERY CERTIFICATE VIEW (Phone & Desktop, Latin & Arabic) */}
       <section
         style={{ containerType: 'inline-size' }}
-        className="relative w-full aspect-[1400/960] bg-white border-2 border-[#46178F] rounded-2xl overflow-hidden shadow-sm"
+        className="relative w-full aspect-[1400/960] bg-white border-2 border-[#E99F7F] rounded-2xl overflow-hidden shadow-sm"
       >
         {cert.templateImageUrl ? (
           <img
@@ -288,15 +281,15 @@ export const FinalDebrief: React.FC<FinalDebriefProps> = ({
             className="absolute inset-0 w-full h-full object-cover"
           />
         ) : (
-          <div className="absolute inset-[2.6%] border-2 border-purple-200 rounded-xl flex flex-col items-center pt-[5.5%] pointer-events-none px-[6%]">
-            <div className="w-[10%] h-[4px] bg-[#46178F] rounded-full mb-[2.2%]" />
+          <div className="absolute inset-[2.6%] border-2 border-[#F2D5C7] rounded-xl flex flex-col items-center pt-[5.5%] pointer-events-none px-[6%]">
+            <div className="w-[10%] h-[4px] bg-[#E99F7F] rounded-full mb-[2.2%]" />
             <p
               dir="auto"
               style={{
                 fontSize: 'clamp(7px, 1.35cqw, 18px)',
                 fontFamily: resolveCertificateFontCss(cert.titleFontFamily),
               }}
-              className="font-semibold tracking-wider uppercase text-[#46178F] text-center leading-tight"
+              className="font-semibold tracking-wider uppercase text-[#B8542C] text-center leading-tight"
             >
               {cert.subtitleText}
             </p>

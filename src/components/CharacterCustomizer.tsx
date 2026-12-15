@@ -8,7 +8,6 @@ import type {
   Expression,
 } from '../types/scenario';
 import { CharacterAvatar } from './CharacterAvatar';
-import { BACKDROPS } from '../data/backdrops';
 import { EXPRESSION_UPLOAD_SLOTS } from '../data/certificateDefaults';
 import { resizeImageFileToDataUrl } from '../utils/imageUpload';
 
@@ -112,7 +111,8 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
       const nextImages = { ...(profile.expressionImages || {}), [expr]: dataUrl };
       onChange({
         ...profile,
-        customImageUrl: expr === 'neutral' || !profile.customImageUrl ? dataUrl : profile.customImageUrl,
+        customImageUrl:
+          expr === 'neutral' || !profile.customImageUrl ? dataUrl : profile.customImageUrl,
         expressionImages: nextImages,
       });
       setPreviewExpression(expr);
@@ -151,25 +151,16 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-6 py-10">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8 pb-6 border-b border-purple-200/70">
-        <div>
-          <p className="text-xs font-extrabold uppercase tracking-wider text-[#46178F] mb-1">
-            Character Studio
-          </p>
-          <h1 className="font-display text-3xl font-bold tracking-tight text-slate-900">
-            Customize or Upload Your Character
-          </h1>
-          <p className="text-sm text-slate-600 mt-1.5 max-w-2xl">
-            Style your default avatar or upload a separate image for each expression style
-            (Neutral, Happy, Determined, Concerned, Surprised, Frustrated).
-          </p>
-        </div>
+    <div className="max-w-6xl mx-auto px-6 py-8">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-[#F2D5C7]">
+        <h1 className="font-display text-3xl font-bold tracking-tight text-slate-900">
+          Character
+        </h1>
         <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={() => onChange(DEFAULT_PLAYER_PROFILE)}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-bold text-[#46178F] bg-white border-2 border-[#46178F]/25 rounded-xl hover:bg-[#46178F]/5 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-bold text-[#B8542C] bg-white border-2 border-[#E99F7F]/50 rounded-xl hover:bg-[#FFF3ED] transition-colors whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-4 h-4" />
             Reset
@@ -177,152 +168,35 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
           <button
             type="button"
             onClick={handleSave}
-            className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-[#46178F] border-b-4 border-[#2f0e63] rounded-xl hover:bg-[#3b127a] active:border-b-0 active:translate-y-0.5 transition-all whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-extrabold text-[#23140E] bg-[#E99F7F] border-b-4 border-[#C46F4D] rounded-xl hover:bg-[#E08C69] active:border-b-0 active:translate-y-0.5 transition-all whitespace-nowrap shrink-0"
           >
             {savedNotice ? <Check className="w-4 h-4" /> : null}
-            {savedNotice ? 'Saved' : 'Save & Continue'}
+            {savedNotice ? 'Saved' : 'Save'}
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left: Live Stage Preview + Identity + Per-Style Uploads */}
-        <div className="lg:col-span-5 bg-white border-2 border-purple-200/70 rounded-2xl overflow-hidden shadow-sm">
-          <div className="relative h-80 w-full overflow-hidden bg-[#25076B]">
-            <img
-              src={BACKDROPS.boardroom.imageUrl}
-              alt="Stage backdrop preview"
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 w-full h-full object-cover opacity-80"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#190548]/95 via-[#25076B]/30 to-transparent" />
-            <div className="relative z-10 h-full flex flex-col items-center justify-end pb-2">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left: Compact Passport ID Card + Uploads */}
+        <div className="lg:col-span-5 lg:sticky lg:top-20 bg-white border-2 border-[#F2D5C7] rounded-2xl p-4 space-y-4 shadow-sm">
+          {/* Passport View: Portrait Photo beside Identity Fields */}
+          <div className="flex items-start gap-4 p-3 rounded-xl bg-[#FFF9F6] border border-[#F2D5C7]">
+            <div className="w-24 h-28 rounded-xl bg-[#FFEFE7] border-2 border-[#E99F7F]/60 overflow-hidden flex items-end justify-center shrink-0">
               <CharacterAvatar
                 appearance={profile}
                 expression={previewExpression}
-                className="w-48 h-60"
-                isSpeaking
-                alt={profile.name || 'Character preview'}
+                className="w-22 h-26"
+                alt={profile.name || 'Character passport'}
               />
             </div>
-            <div className="absolute bottom-3 left-4 right-4 z-20 flex items-center justify-between text-white">
-              <div>
-                <div className="text-sm font-semibold leading-tight">{profile.name}</div>
-                <div className="text-xs text-slate-300">{profile.role}</div>
-              </div>
-            </div>
-          </div>
 
-          <div className="p-5 space-y-5">
-            {/* Expression Preview Switcher */}
-            <div>
-              <span className="block text-xs font-medium text-slate-600 mb-2">
-                Preview Expression Style
-              </span>
-              <div className="grid grid-cols-3 gap-1.5 bg-purple-50 p-1 rounded-xl">
-                {EXPRESSION_UPLOAD_SLOTS.map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => setPreviewExpression(item.key)}
-                    className={`py-1.5 px-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap truncate ${
-                      previewExpression === item.key
-                        ? 'bg-[#46178F] text-white shadow-sm'
-                        : 'text-slate-600 hover:text-[#46178F]'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Upload Per-Expression Images */}
-            <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-lg space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-900">
-                  Upload Character Images by Style
-                </span>
-                {hasAnyUpload && (
-                  <button
-                    type="button"
-                    onClick={handleClearAllUploads}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Clear All
-                  </button>
-                )}
-              </div>
-
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleUploadExpression}
-                className="hidden"
-              />
-
-              <div className="grid grid-cols-2 gap-2">
-                {EXPRESSION_UPLOAD_SLOTS.map((slot) => {
-                  const img =
-                    profile.expressionImages?.[slot.key] ||
-                    (slot.key === 'neutral' ? profile.customImageUrl : undefined);
-                  return (
-                    <div
-                      key={slot.key}
-                      className="p-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-8 h-9 rounded bg-slate-100 overflow-hidden flex items-center justify-center shrink-0">
-                          {img ? (
-                            <img src={img} alt={slot.label} className="w-full h-full object-cover" />
-                          ) : (
-                            <span className="text-[10px] text-slate-400">—</span>
-                          )}
-                        </div>
-                        <span className="text-xs font-medium text-slate-700 truncate">
-                          {slot.label}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            uploadTargetExprRef.current = slot.key;
-                            fileInputRef.current?.click();
-                          }}
-                          title={`Upload ${slot.label} image`}
-                          className="p-1.5 text-slate-600 hover:text-[#46178F] rounded-lg hover:bg-purple-50"
-                        >
-                          <Upload className="w-3.5 h-3.5" />
-                        </button>
-                        {img && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveExpressionImage(slot.key)}
-                            title={`Remove ${slot.label} image`}
-                            className="p-1 text-slate-400 hover:text-rose-600"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {uploadError && <p className="text-xs text-rose-600">{uploadError}</p>}
-            </div>
-
-            <div className="space-y-3.5 pt-2 border-t border-slate-100">
+            <div className="flex-1 min-w-0 space-y-2.5">
               <div>
                 <label
                   htmlFor="player-name"
-                  className="block text-xs font-medium text-slate-700 mb-1"
+                  className="block text-[11px] font-bold text-slate-600 mb-1"
                 >
-                  Character Name
+                  Name
                 </label>
                 <input
                   id="player-name"
@@ -330,16 +204,16 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                   maxLength={32}
                   value={profile.name}
                   onChange={(e) => updateField('name', e.target.value)}
-                  className="w-full px-3 py-2 text-sm text-slate-900 bg-white border-2 border-slate-200 rounded-xl focus:outline-none focus:border-[#46178F]"
+                  className="w-full px-2.5 py-1.5 text-sm font-bold text-slate-900 bg-white border border-[#F2D5C7] rounded-lg focus:outline-none focus:border-[#E99F7F]"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="player-role"
-                  className="block text-xs font-bold text-slate-700 mb-1"
+                  className="block text-[11px] font-bold text-slate-600 mb-1"
                 >
-                  Job Title / Role
+                  Role
                 </label>
                 <input
                   id="player-role"
@@ -347,29 +221,121 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                   maxLength={40}
                   value={profile.role}
                   onChange={(e) => updateField('role', e.target.value)}
-                  className="w-full px-3 py-2 text-sm text-slate-900 bg-white border-2 border-slate-200 rounded-xl focus:outline-none focus:border-[#46178F]"
+                  className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-900 bg-white border border-[#F2D5C7] rounded-lg focus:outline-none focus:border-[#E99F7F]"
                 />
               </div>
             </div>
+          </div>
+
+          {/* Compact Expression Preview Bar */}
+          <div className="grid grid-cols-3 gap-1 bg-[#FFF3ED] p-1 rounded-xl">
+            {EXPRESSION_UPLOAD_SLOTS.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setPreviewExpression(item.key)}
+                className={`py-1 px-2 text-[11px] font-bold rounded-lg transition-colors whitespace-nowrap truncate ${
+                  previewExpression === item.key
+                    ? 'bg-[#E99F7F] text-[#23140E] shadow-xs'
+                    : 'text-slate-600 hover:text-[#B8542C]'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Upload Per-Expression Images */}
+          <div className="space-y-2.5 pt-1 border-t border-[#F2D5C7]/70">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-900">Custom Images</span>
+              {hasAnyUpload && (
+                <button
+                  type="button"
+                  onClick={handleClearAllUploads}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 hover:text-rose-700"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Clear All
+                </button>
+              )}
+            </div>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleUploadExpression}
+              className="hidden"
+            />
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {EXPRESSION_UPLOAD_SLOTS.map((slot) => {
+                const img =
+                  profile.expressionImages?.[slot.key] ||
+                  (slot.key === 'neutral' ? profile.customImageUrl : undefined);
+                return (
+                  <div
+                    key={slot.key}
+                    className="p-1.5 rounded-lg bg-[#FFF9F6] border border-[#F2D5C7] flex items-center justify-between gap-1.5"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <div className="w-7 h-8 rounded bg-white border border-[#F2D5C7] overflow-hidden flex items-center justify-center shrink-0">
+                        {img ? (
+                          <img src={img} alt={slot.label} className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="text-[10px] text-slate-400">—</span>
+                        )}
+                      </div>
+                      <span className="text-[11px] font-semibold text-slate-700 truncate">
+                        {slot.label}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          uploadTargetExprRef.current = slot.key;
+                          fileInputRef.current?.click();
+                        }}
+                        title={`Upload ${slot.label}`}
+                        className="p-1 text-slate-600 hover:text-[#B8542C] rounded hover:bg-[#FFF3ED]"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                      </button>
+                      {img && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveExpressionImage(slot.key)}
+                          title={`Remove ${slot.label}`}
+                          className="p-1 text-slate-400 hover:text-rose-600"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {uploadError && <p className="text-xs text-rose-600">{uploadError}</p>}
           </div>
         </div>
 
         {/* Right: Appearance Controls */}
         <div
-          className={`lg:col-span-7 bg-white border-2 border-purple-200/70 rounded-2xl p-6 space-y-6 shadow-sm ${
-            hasAnyUpload ? 'opacity-60' : ''
+          className={`lg:col-span-7 bg-white border-2 border-[#F2D5C7] rounded-2xl p-6 space-y-5 shadow-sm ${
+            hasAnyUpload ? 'opacity-65' : ''
           }`}
         >
           {hasAnyUpload && (
-            <div className="p-3 rounded-xl bg-purple-50 border border-purple-200 text-xs text-[#46178F] flex items-center justify-between gap-3">
-              <span>
-                Using uploaded character images. Clear uploads on the left to return to the
-                built-in avatar builder.
-              </span>
+            <div className="p-2.5 rounded-xl bg-[#FFF3ED] border border-[#E99F7F] text-xs text-[#23140E] flex items-center justify-between gap-3">
+              <span className="font-semibold">Custom image active</span>
               <button
                 type="button"
                 onClick={handleClearAllUploads}
-                className="font-bold text-[#46178F] hover:underline shrink-0"
+                className="font-bold text-[#B8542C] hover:underline shrink-0"
               >
                 Use Builder
               </button>
@@ -378,7 +344,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
 
           {/* Skin Tone */}
           <div>
-            <h2 className="text-sm font-semibold text-slate-900 mb-3">Skin Tone</h2>
+            <h2 className="text-sm font-bold text-slate-900 mb-3">Skin Tone</h2>
             <div className="flex flex-wrap gap-3">
               {SKIN_TONES.map((tone) => {
                 const selected = profile.skinTone === tone.value;
@@ -390,9 +356,9 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                     onClick={() => updateField('skinTone', tone.value)}
                     title={tone.label}
                     aria-label={tone.label}
-                    className={`w-11 h-11 rounded-full transition-transform flex items-center justify-center border-2 ${
+                    className={`w-10 h-10 rounded-full transition-transform flex items-center justify-center border-2 ${
                       selected
-                        ? 'border-[#46178F] scale-105 ring-2 ring-[#46178F]/25'
+                        ? 'border-[#C46F4D] scale-105 ring-2 ring-[#E99F7F]/50'
                         : 'border-slate-200 hover:scale-105'
                     }`}
                     style={{ backgroundColor: tone.value }}
@@ -405,7 +371,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
           </div>
 
           {/* Hairstyle */}
-          <div className="pt-5 border-t border-slate-100">
+          <div className="pt-4 border-t border-slate-100">
             <h2 className="font-display text-sm font-bold text-slate-900 mb-3">Hairstyle</h2>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {HAIR_STYLES.map((style) => {
@@ -416,10 +382,10 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                     type="button"
                     disabled={hasAnyUpload}
                     onClick={() => updateField('hairStyle', style.value)}
-                    className={`px-3 py-2.5 text-xs font-bold rounded-xl border-2 text-left transition-colors whitespace-nowrap truncate ${
+                    className={`px-3 py-2 text-xs font-bold rounded-xl border-2 text-left transition-colors whitespace-nowrap truncate ${
                       active
-                        ? 'bg-[#46178F] text-white border-[#46178F]'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-purple-50/40'
+                        ? 'bg-[#E99F7F] text-[#23140E] border-[#C46F4D]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-[#FFF3ED]'
                     }`}
                   >
                     {style.label}
@@ -430,7 +396,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
           </div>
 
           {/* Hair Color */}
-          <div className="pt-5 border-t border-slate-100">
+          <div className="pt-4 border-t border-slate-100">
             <h2 className="font-display text-sm font-bold text-slate-900 mb-3">Hair Color</h2>
             <div className="flex flex-wrap gap-3">
               {HAIR_COLORS.map((color) => {
@@ -443,9 +409,9 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                     onClick={() => updateField('hairColor', color.value)}
                     title={color.label}
                     aria-label={color.label}
-                    className={`w-10 h-10 rounded-full border-2 flex items-center justify-center transition-transform ${
+                    className={`w-9 h-9 rounded-full border-2 flex items-center justify-center transition-transform ${
                       selected
-                        ? 'border-[#46178F] scale-105 ring-2 ring-[#46178F]/25'
+                        ? 'border-[#C46F4D] scale-105 ring-2 ring-[#E99F7F]/50'
                         : 'border-slate-200 hover:scale-105'
                     }`}
                     style={{ backgroundColor: color.value }}
@@ -457,11 +423,9 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
             </div>
           </div>
 
-          {/* Professional Attire */}
-          <div className="pt-5 border-t border-slate-100">
-            <h2 className="font-display text-sm font-bold text-slate-900 mb-3">
-              Professional Attire
-            </h2>
+          {/* Attire */}
+          <div className="pt-4 border-t border-slate-100">
+            <h2 className="font-display text-sm font-bold text-slate-900 mb-3">Attire</h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-4">
               {OUTFIT_STYLES.map((outfit) => {
                 const active = profile.outfitStyle === outfit.value;
@@ -471,10 +435,10 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                     type="button"
                     disabled={hasAnyUpload}
                     onClick={() => updateField('outfitStyle', outfit.value)}
-                    className={`px-3 py-2.5 text-xs font-bold rounded-xl border-2 text-left transition-colors whitespace-nowrap truncate ${
+                    className={`px-3 py-2 text-xs font-bold rounded-xl border-2 text-left transition-colors whitespace-nowrap truncate ${
                       active
-                        ? 'bg-[#46178F] text-white border-[#46178F]'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-purple-50/40'
+                        ? 'bg-[#E99F7F] text-[#23140E] border-[#C46F4D]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-[#FFF3ED]'
                     }`}
                   >
                     {outfit.label}
@@ -484,7 +448,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <span className="text-xs font-bold text-slate-600 mr-1">Attire Palette</span>
+              <span className="text-xs font-bold text-slate-600 mr-1">Color</span>
               {OUTFIT_COLORS.map((color) => {
                 const selected = profile.outfitColor === color.value;
                 return (
@@ -497,7 +461,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                     aria-label={color.label}
                     className={`w-8 h-8 rounded-full border-2 flex items-center justify-center transition-transform ${
                       selected
-                        ? 'border-[#46178F] scale-110 ring-2 ring-[#46178F]/25'
+                        ? 'border-[#C46F4D] scale-110 ring-2 ring-[#E99F7F]/50'
                         : 'border-slate-200 hover:scale-105'
                     }`}
                     style={{ backgroundColor: color.value }}
@@ -510,7 +474,7 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
           </div>
 
           {/* Eyewear */}
-          <div className="pt-5 border-t border-slate-100">
+          <div className="pt-4 border-t border-slate-100">
             <h2 className="font-display text-sm font-bold text-slate-900 mb-3">Eyewear</h2>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {EYEWEAR_STYLES.map((item) => {
@@ -521,10 +485,10 @@ export const CharacterCustomizer: React.FC<CharacterCustomizerProps> = ({
                     type="button"
                     disabled={hasAnyUpload}
                     onClick={() => updateField('eyewear', item.value)}
-                    className={`px-3 py-2.5 text-xs font-bold rounded-xl border-2 text-left transition-colors whitespace-nowrap truncate ${
+                    className={`px-3 py-2 text-xs font-bold rounded-xl border-2 text-left transition-colors whitespace-nowrap truncate ${
                       active
-                        ? 'bg-[#46178F] text-white border-[#46178F]'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-purple-50/40'
+                        ? 'bg-[#E99F7F] text-[#23140E] border-[#C46F4D]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-[#FFF3ED]'
                     }`}
                   >
                     {item.label}

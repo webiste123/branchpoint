@@ -122,7 +122,7 @@ export const DEFAULT_CERTIFICATE_FIELDS: CertificateFieldPlacement[] = [
     y: 63,
     fontSize: 'sm',
     fontFamily: 'nunito',
-    color: '#46178F',
+    color: '#B8542C',
   },
   {
     key: 'totalPoints',

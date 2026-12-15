@@ -32,16 +32,16 @@ export class ErrorBoundary extends React.Component<
       } catch {}
 
       return (
-        <div className="min-h-screen bg-[#F7F5FF] flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white border-2 border-purple-200 rounded-3xl p-6 text-center space-y-4 shadow-lg">
-            <h1 className="font-display text-2xl font-bold text-[#46178F]">
+        <div className="min-h-screen bg-[#FFF9F6] flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white border-2 border-[#F2D5C7] rounded-3xl p-6 text-center space-y-4 shadow-lg">
+            <h1 className="font-display text-2xl font-bold text-[#B8542C]">
               Something went wrong
             </h1>
             <p className="text-sm text-slate-600 break-words">{friendly}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-5 py-2.5 text-sm font-bold text-white bg-[#46178F] rounded-xl hover:bg-[#5c23b5]"
+              className="px-5 py-2.5 text-sm font-extrabold text-[#23140E] bg-[#E99F7F] border-b-4 border-[#C46F4D] rounded-xl hover:bg-[#E08C69] active:border-b-0 active:translate-y-0.5"
             >
               Reload Page
             </button>

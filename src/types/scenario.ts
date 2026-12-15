@@ -81,6 +81,12 @@ export interface StoryChoice {
   nextNodeId: string;
 }
 
+export interface StageCharacterTransform {
+  x: number; // 0 to 100 percent across stage width
+  y: number; // -15 to 80 percent from bottom of stage
+  scale: number; // 40 to 200 percent size
+}
+
 export interface StoryNode {
   id: string;
   chapterLabel: string;
@@ -92,6 +98,7 @@ export interface StoryNode {
   backdropPosY?: number; // 0 to 100 percent
   stageNpcIds: string[];
   includePlayerOnStage?: boolean;
+  characterTransforms?: Record<string, StageCharacterTransform>;
   pointsOverride?: number;
   dialogue: DialogueBeat[];
   isEnding?: boolean;
@@ -99,6 +106,29 @@ export interface StoryNode {
   endingOutcomeType?: 'optimal' | 'mixed' | 'strained';
   endingSummary?: string;
   choices?: StoryChoice[];
+}
+
+export function getCharacterStageTransform(
+  node: Pick<StoryNode, 'characterTransforms' | 'stageNpcIds'> | undefined,
+  charKey: string
+): StageCharacterTransform {
+  const saved = node?.characterTransforms?.[charKey];
+  if (saved) {
+    return {
+      x: typeof saved.x === 'number' ? saved.x : 50,
+      y: typeof saved.y === 'number' ? saved.y : 6,
+      scale: typeof saved.scale === 'number' ? saved.scale : 100,
+    };
+  }
+  if (charKey === 'player') {
+    return { x: 20, y: 6, scale: 100 };
+  }
+  const npcIds = node?.stageNpcIds || [];
+  const idx = npcIds.indexOf(charKey);
+  if (npcIds.length > 1) {
+    return { x: idx === 0 ? 64 : 84, y: 6, scale: 100 };
+  }
+  return { x: 80, y: 6, scale: 100 };
 }
 
 export type CertificateFieldKey =

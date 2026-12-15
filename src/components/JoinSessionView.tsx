@@ -244,8 +244,8 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
     return (
       <div className="min-h-[80vh] flex items-center justify-center px-6">
         <div className="text-center space-y-3">
-          <Loader2 className="w-9 h-9 animate-spin text-[#46178F] mx-auto" />
-          <p className="text-sm font-bold text-[#46178F]">Loading scenario...</p>
+          <Loader2 className="w-9 h-9 animate-spin text-[#B8542C] mx-auto" />
+          <p className="text-sm font-bold text-[#B8542C]">Loading...</p>
         </div>
       </div>
     );
@@ -254,12 +254,12 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
   if (expiredMessage) {
     return (
       <div className="max-w-md mx-auto px-6 py-20">
-        <div className="bg-white border-2 border-purple-100 rounded-3xl p-8 text-center space-y-4 shadow-sm">
-          <div className="w-14 h-14 rounded-2xl bg-purple-100 text-[#46178F] flex items-center justify-center mx-auto">
+        <div className="bg-white border-2 border-[#F2D5C7] rounded-3xl p-8 text-center space-y-4 shadow-sm">
+          <div className="w-14 h-14 rounded-2xl bg-[#FFF3ED] text-[#B8542C] flex items-center justify-center mx-auto">
             <Lock className="w-6 h-6" />
           </div>
           <h1 className="text-2xl font-bold text-slate-900 font-display">
-            Session Link Expired
+            Session Expired
           </h1>
           <p className="text-sm font-medium text-slate-600">{expiredMessage}</p>
         </div>
@@ -270,18 +270,10 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
   if (!scenario || !sessionCode) {
     return (
       <div className="max-w-md mx-auto px-6 py-16">
-        <div className="bg-white border-2 border-purple-100 rounded-3xl p-6 sm:p-8 space-y-6 shadow-sm">
-          <div>
-            <p className="text-xs font-extrabold uppercase tracking-wider text-[#46178F] mb-1">
-              Join Live Session
-            </p>
-            <h1 className="text-3xl font-bold text-slate-900 font-display">
-              Enter Game PIN
-            </h1>
-            <p className="text-sm font-medium text-slate-600 mt-1">
-              Enter the 6-digit PIN shared by your facilitator.
-            </p>
-          </div>
+        <div className="bg-white border-2 border-[#F2D5C7] rounded-3xl p-6 sm:p-8 space-y-6 shadow-sm">
+          <h1 className="text-3xl font-bold text-slate-900 font-display">
+            Enter Game PIN
+          </h1>
 
           <form onSubmit={handleJoinSubmit} noValidate className="space-y-4">
             <input
@@ -290,7 +282,7 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
               maxLength={8}
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value.replace(/[^0-9]/g, ''))}
-              className="w-full px-4 py-3.5 text-center text-3xl font-mono font-bold tracking-widest text-[#46178F] bg-[#F7F5FF] border-2 border-purple-200 rounded-2xl focus:outline-none focus:bg-white focus:border-[#46178F]"
+              className="w-full px-4 py-3.5 text-center text-3xl font-mono font-bold tracking-widest text-[#B8542C] bg-[#FFF9F6] border-2 border-[#F2D5C7] rounded-2xl focus:outline-none focus:bg-white focus:border-[#E99F7F]"
             />
 
             {error && (
@@ -302,7 +294,7 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
 
             <button
               type="submit"
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-extrabold text-white bg-[#46178F] hover:bg-[#5c23b5] border-b-4 border-[#2b0b5e] rounded-2xl active:translate-y-0.5"
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-extrabold text-[#23140E] bg-[#E99F7F] hover:bg-[#E08C69] border-b-4 border-[#C46F4D] rounded-2xl active:border-b-0 active:translate-y-0.5 transition-all"
             >
               Continue
               <ArrowRight className="w-4 h-4" />
@@ -313,7 +305,7 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
             <button
               type="button"
               onClick={onBackHome}
-              className="w-full text-xs font-bold text-slate-500 hover:text-[#46178F]"
+              className="w-full text-xs font-bold text-slate-500 hover:text-[#B8542C]"
             >
               Back
             </button>
@@ -326,71 +318,67 @@ export const JoinSessionView: React.FC<JoinSessionViewProps> = ({
   const assignedPlayer = scenario.playerCharacter || defaultProfile || DEFAULT_PLAYER_PROFILE;
 
   return (
-    <div className="max-w-xl mx-auto px-6 py-12">
+    <div className="max-w-lg mx-auto px-6 py-12">
       <form
         onSubmit={handleBeginPlay}
         noValidate
-        className="bg-white border-2 border-purple-100 rounded-3xl overflow-hidden shadow-sm"
+        className="bg-white border-2 border-[#F2D5C7] rounded-3xl p-6 space-y-5 shadow-sm"
       >
-        <div className="relative h-48 bg-slate-900 flex items-end justify-between px-6 pt-6">
-          <img
-            src={BACKDROPS.boardroom.imageUrl}
-            alt="Stage backdrop"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover opacity-80"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#1B0740]/90 via-slate-950/30 to-transparent" />
-          <div className="relative z-10 pb-4 text-white">
-            <h1 dir="auto" className="text-xl font-bold font-display">
-              {scenario.topic}
-            </h1>
-          </div>
-          <CharacterAvatar
-            appearance={assignedPlayer}
-            expression="happy"
-            className="w-32 h-40 relative z-10 shrink-0"
-            alt={assignedPlayer.name}
-          />
-        </div>
-
-        <div className="p-6 space-y-5">
-          <div>
-            <label
-              htmlFor="guest-name"
-              className="block text-xs font-bold text-slate-700 mb-1.5"
-            >
-              Your Name
-            </label>
-            <input
-              id="guest-name"
-              type="text"
-              dir="auto"
-              value={playerName}
-              onChange={(e) => setPlayerName(e.target.value)}
-              className="w-full px-4 py-3 text-sm font-bold text-slate-900 bg-[#F7F5FF] border-2 border-purple-200 rounded-xl focus:outline-none focus:bg-white focus:border-[#46178F]"
+        <div className="flex items-center gap-4 p-3 rounded-2xl bg-[#FFF9F6] border border-[#F2D5C7]">
+          <div className="w-20 h-24 rounded-xl bg-[#FFEFE7] border-2 border-[#E99F7F]/60 overflow-hidden flex items-end justify-center shrink-0">
+            <CharacterAvatar
+              appearance={assignedPlayer}
+              expression="happy"
+              className="w-18 h-22"
+              alt={assignedPlayer.name}
             />
           </div>
-
-          {error && (
-            <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-50 border-2 border-rose-200 text-xs font-semibold text-rose-800">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>{error}</span>
+          <div className="min-w-0">
+            <h1 dir="auto" className="text-xl font-bold font-display text-slate-900 leading-snug">
+              {scenario.topic}
+            </h1>
+            <div className="text-xs font-semibold text-slate-500 mt-0.5 truncate">
+              {assignedPlayer.role}
             </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={joiningPlay}
-            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-extrabold text-white bg-[#26890C] hover:bg-[#1f7209] border-b-4 border-[#155205] rounded-2xl transition-all active:translate-y-0.5 disabled:opacity-60"
-          >
-            {joiningPlay ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Play className="w-4 h-4 fill-white" />
-            )}
-            Play Now!
-          </button>
+          </div>
         </div>
+
+        <div>
+          <label
+            htmlFor="guest-name"
+            className="block text-xs font-bold text-slate-700 mb-1.5"
+          >
+            Your Name
+          </label>
+          <input
+            id="guest-name"
+            type="text"
+            dir="auto"
+            value={playerName}
+            onChange={(e) => setPlayerName(e.target.value)}
+            className="w-full px-4 py-3 text-sm font-bold text-slate-900 bg-[#FFF9F6] border-2 border-[#F2D5C7] rounded-xl focus:outline-none focus:bg-white focus:border-[#E99F7F]"
+          />
+        </div>
+
+        {error && (
+          <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-50 border-2 border-rose-200 text-xs font-semibold text-rose-800">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={joiningPlay}
+          className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-extrabold text-[#23140E] bg-[#E99F7F] hover:bg-[#E08C69] border-b-4 border-[#C46F4D] rounded-2xl transition-all active:border-b-0 active:translate-y-0.5 disabled:opacity-60"
+        >
+          {joiningPlay ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <Play className="w-4 h-4" />
+          )}
+          Play
+        </button>
       </form>
     </div>
   );
